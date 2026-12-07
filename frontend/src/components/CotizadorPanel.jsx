@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react"
-import { motion } from "framer-motion"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import {
   X,
   FileText,
@@ -10,6 +10,8 @@ import {
   Loader2,
   Inbox,
   PackagePlus,
+  Settings2,
+  Save,
 } from "lucide-react"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
@@ -21,6 +23,8 @@ import {
   WHATSAPP_NUMBER,
   EMAIL_CONTACT,
 } from "../data/mockProducts"
+import { api } from "../services/api"
+import { getStoredUser, isAdminRole } from "../lib/auth"
 
 const EMPRESA_NOMBRE = "ESTAB GROUP S.R.L."
 const EMPRESA_NIT = "1029129025"
@@ -29,7 +33,21 @@ const EMPRESA_DIRECCION =
 const EMPRESA_TELEFONO = "+591 71814954"
 const LOGO_URL = "/logo_nombre_2_transparent.png"
 const LOGO_ISOTIPO_URL = "/logo-estab.jpeg"
-const DIAS_VALIDEZ = 15
+const REFERENCIA_COTIZACION = "COTIZACIÓN DE EQUIPAMIENTO E INSUMOS"
+
+const TERMINOS_DEFAULT = [
+  "• La presente cotización es una oferta no vinculante y está sujeta a confirmación de stock y disponibilidad.",
+  "• La validez de los precios es de 15 días calendario a partir de la fecha de emisión.",
+  "• Plazo de entrega estimado de 5 a 10 días hábiles, previa confirmación del pedido.",
+  "• Forma de pago: 50% de anticipo y saldo contra entrega (depósito o transferencia bancaria).",
+  "• No incluye instalación ni transporte, salvo acuerdo previo con el asesor comercial.",
+].join("\n")
+
+const splitTerminos = (texto) =>
+  String(texto || "")
+    .split(/\r?\n/)
+    .map((linea) => linea.trim())
+    .filter(Boolean)
 
 const PROCEDENCIAS = ["NACIONAL", "IMPORTADO"]
 const MARCAS_SUGERIDAS = ["GENÉRICO", "ESTAB"]
@@ -48,12 +66,6 @@ const toISODate = (d) =>
   ).padStart(2, "0")}`
 
 const hoyISO = () => toISODate(new Date())
-
-const fechaPorDefecto = () => {
-  const d = new Date()
-  d.setDate(d.getDate() + DIAS_VALIDEZ)
-  return toISODate(d)
-}
 
 const formatFecha = (iso) => {
   if (!iso) return "—"
@@ -107,7 +119,10 @@ const generarCorrelativo = () => {
 }
 
 const detalleItem = (it) =>
-  [it.nombre, ...(it.especificaciones || []).map((s) => `• ${s}`)].join("\n")
+  (it.descripcion || "").trim() || it.nombre
+
+const descripcionInicial = (p) =>
+  [p.nombre, ...(p.especificaciones || []).map((s) => `• ${s}`)].join("\n")
 
 const fichaItem = (it) =>
   [it.marca ? `Marca: ${it.marca}` : "", it.procedencia ? `Proc: ${it.procedencia}` : ""]
@@ -120,16 +135,39 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
   const [atencion, setAtencion] = useState("")
   const [telefonoCliente, setTelefonoCliente] = useState("")
   const [telefonoError, setTelefonoError] = useState(false)
-  const [fechaValidez, setFechaValidez] = useState(fechaPorDefecto)
   const [correlativo] = useState(generarCorrelativo)
   const [exportando, setExportando] = useState(null)
+  const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
+  const [terminosTexto, setTerminosTexto] = useState(TERMINOS_DEFAULT)
+  const [terminosOpen, setTerminosOpen] = useState(false)
+  const [terminosGuardando, setTerminosGuardando] = useState(false)
+  const [terminosError, setTerminosError] = useState("")
   const telefonoRef = useRef(null)
+  const esAdmin = isAdminRole(getStoredUser())
+
+  useEffect(() => {
+    let activo = true
+    api
+      .getConfiguracion()
+      .then((data) => {
+        if (!activo) return
+        const terminos = data?.terminos_cotizacion
+        if (typeof terminos === "string" && terminos.trim()) {
+          setTerminosTexto(terminos)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      activo = false
+    }
+  }, [])
 
   const [items, setItems] = useState(() =>
     productosIniciales.map((p, idx) => ({
       key: idx,
       id: p.id,
       nombre: p.nombre,
+      descripcion: descripcionInicial(p),
       categoria: nombreCategoria(p),
       especificaciones: [...(p.especificaciones || [])],
       cantidad: 1,
@@ -159,298 +197,398 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
   const removeItem = (key) =>
     setItems((prev) => prev.filter((it) => it.key !== key))
 
+  async function guardarTerminos() {
+    setTerminosGuardando(true)
+    setTerminosError("")
+    try {
+      const data = await api.updateConfiguracion({
+        terminos_cotizacion: terminosTexto,
+      })
+      if (typeof data?.terminos_cotizacion === "string") {
+        setTerminosTexto(data.terminos_cotizacion)
+      }
+      setTerminosOpen(false)
+    } catch (err) {
+      setTerminosError(err?.message || "No se pudieron guardar los términos.")
+    } finally {
+      setTerminosGuardando(false)
+    }
+  }
+
   const inputClass =
     "w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-navy outline-none transition focus:border-brand-green focus:bg-white focus:ring-2 focus:ring-brand-green/20"
 
-  async function exportToPDF() {
+  async function exportToPDF(modoPdf = "digital") {
     if (items.length === 0) return
-    setExportando("pdf")
+    const impresion = modoPdf === "print"
+    setPdfMenuOpen(false)
+    setExportando(impresion ? "pdf-print" : "pdf-digital")
     try {
       const doc = new jsPDF({ unit: "pt", format: "a4" })
       const pageW = doc.internal.pageSize.getWidth()
       const pageH = doc.internal.pageSize.getHeight()
-      const margin = 40
+      const margin = impresion ? 42 : 40
       const contentW = pageW - margin * 2
-      const pieTop = pageH - 56
+      const topReservado = impresion ? 130 : 120
+      const pieTop = impresion ? pageH - 85 : pageH - 56
+      const limiteY = pieTop
+      const negro = [0, 0, 0]
+      const fechaEmision = formatFecha(hoyISO())
+      const terminos = splitTerminos(terminosTexto)
       let y = 0
 
+      doc.setTextColor(...negro)
+
       const asegurarEspacio = (espacio) => {
-        if (y + espacio > pieTop) {
+        if (y + espacio > limiteY) {
           doc.addPage()
-          y = margin + 20
+          y = topReservado + 14
         }
       }
 
-      const [logo, isotipo] = await Promise.all([
-        cargarLogo(),
-        cargarLogo(LOGO_ISOTIPO_URL),
-      ])
+      const [logo, isotipo] = impresion
+        ? [null, null]
+        : await Promise.all([cargarLogo(), cargarLogo(LOGO_ISOTIPO_URL)])
 
-      const altoBanner = 104
-      doc.setFillColor(26, 28, 56)
-      doc.rect(0, 0, pageW, altoBanner, "F")
-
-      if (logo) {
-        const altoLogo = 60
-        const anchoLogo = Math.min((altoLogo * logo.w) / logo.h, 200)
-        doc.addImage(
-          logo.dataUrl,
-          logo.formato,
-          margin,
-          (altoBanner - altoLogo) / 2,
-          anchoLogo,
-          altoLogo
-        )
+      // ------------------------------------------------------------
+      // ENCABEZADO / REFERENCIA
+      // ------------------------------------------------------------
+      if (impresion) {
+        y = topReservado
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(12)
+        doc.text(`REF.: ${REFERENCIA_COTIZACION}`, margin, y)
+        y += 20
+      } else {
+        y = 126
+        doc.setTextColor(26, 28, 56)
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(14)
+        doc.text(`REF.: ${REFERENCIA_COTIZACION}`, pageW / 2, y, {
+          align: "center",
+        })
+        doc.setDrawColor(59, 181, 74)
+        doc.setLineWidth(2)
+        doc.line(pageW / 2 - 170, y + 8, pageW / 2 + 170, y + 8)
+        y += 28
       }
 
-      // Datos institucionales a la derecha
-      const xDer = pageW - margin
-      const anchoDerecha = 255
-      let ly = 30
-      doc.setTextColor(255, 255, 255)
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(15)
-      doc.text(EMPRESA_NOMBRE, xDer, ly, { align: "right" })
-      ly += 15
-      doc.setFont("helvetica", "normal")
-      doc.setFontSize(8.5)
-      doc.setTextColor(226, 232, 240)
-      doc.text(`NIT: ${EMPRESA_NIT}`, xDer, ly, { align: "right" })
-      ly += 12
-      doc.splitTextToSize(`Dirección: ${EMPRESA_DIRECCION}`, anchoDerecha).forEach((linea) => {
-        doc.text(linea, xDer, ly, { align: "right" })
-        ly += 10
-      })
-      doc.setTextColor(234, 179, 8)
-      doc.text(`Tel/WhatsApp: ${EMPRESA_TELEFONO}  ·  ${EMAIL_CONTACT}`, xDer, ly, {
-        align: "right",
-      })
-
-      // Título de la cotización
-      y = 128
-      doc.setTextColor(26, 28, 56)
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(14)
-      doc.text("COTIZACIÓN DE PRODUCTOS Y SERVICIOS", pageW / 2, y, { align: "center" })
-      doc.setDrawColor(59, 181, 74)
-      doc.setLineWidth(2)
-      doc.line(pageW / 2 - 150, y + 8, pageW / 2 + 150, y + 8)
-
-      y += 30
-      doc.setFont("helvetica", "normal")
-      doc.setFontSize(9)
-      doc.setTextColor(71, 85, 105)
-      doc.text(`Fecha de emisión: ${formatFecha(hoyISO())}`, margin, y)
-      doc.setFont("helvetica", "bold")
-      doc.setTextColor(26, 28, 56)
-      doc.text(`N° de Cotización: ${correlativo}`, pageW - margin, y, { align: "right" })
-
-      y += 20
-      doc.setFillColor(248, 250, 252)
-      doc.setDrawColor(226, 232, 240)
-      doc.setLineWidth(0.6)
-      doc.roundedRect(margin, y - 12, contentW, 64, 6, 6, "FD")
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(10)
-      doc.setTextColor(26, 28, 56)
-      doc.text("DATOS DEL CLIENTE", margin + 12, y + 2)
-
-      doc.setFontSize(9)
-      const colX = margin + contentW / 2
       const campos = [
-        ["Cliente:", cliente || "—", margin + 12, y + 22],
-        ["NIT / CI:", nitCi || "—", colX, y + 22],
-        ["Atención a:", atencion || "—", margin + 12, y + 40],
-        ["Fecha de validez:", formatFecha(fechaValidez), colX, y + 40],
+        ["CLIENTE", cliente || "—"],
+        ["NIT / CI", nitCi || "—"],
+        ["ATENCIÓN A", atencion || "—"],
+        ["FECHA", fechaEmision],
       ]
-      campos.forEach(([label, valor, x, cy]) => {
-        doc.setFont("helvetica", "bold")
-        doc.setTextColor(71, 85, 105)
-        doc.text(label, x, cy)
-        doc.setFont("helvetica", "normal")
-        doc.setTextColor(26, 28, 56)
-        doc.text(doc.splitTextToSize(valor, 170), x + 82, cy)
-      })
 
+      if (impresion) {
+        doc.setFontSize(9)
+        campos.forEach(([label, valor], idx) => {
+          const x = idx % 2 === 0 ? margin : margin + contentW / 2
+          const cy = y + Math.floor(idx / 2) * 15
+          doc.setFont("helvetica", "bold")
+          doc.text(`${label}:`, x, cy)
+          doc.setFont("helvetica", "normal")
+          doc.text(
+            doc.splitTextToSize(String(valor), contentW / 2 - 78),
+            x + 74,
+            cy
+          )
+        })
+        y += 44
+      } else {
+        const altoCaja = 58
+        doc.setFillColor(248, 250, 252)
+        doc.setDrawColor(226, 232, 240)
+        doc.setLineWidth(0.6)
+        doc.roundedRect(margin, y - 12, contentW, altoCaja, 6, 6, "FD")
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(10)
+        doc.setTextColor(26, 28, 56)
+        doc.text("DATOS DEL CLIENTE", margin + 12, y + 2)
+        doc.setFontSize(8.5)
+        campos.forEach(([label, valor], idx) => {
+          const x = idx % 2 === 0 ? margin + 12 : margin + contentW / 2
+          const cy = y + 20 + Math.floor(idx / 2) * 18
+          doc.setFont("helvetica", "bold")
+          doc.setTextColor(71, 85, 105)
+          doc.text(`${label}:`, x, cy)
+          doc.setFont("helvetica", "normal")
+          doc.setTextColor(26, 28, 56)
+          doc.text(
+            doc.splitTextToSize(String(valor), contentW / 2 - 88),
+            x + 76,
+            cy
+          )
+        })
+        y += altoCaja + 8
+      }
+
+      // ------------------------------------------------------------
+      // TABLA DE PRODUCTOS (6 COLUMNAS)
+      // ------------------------------------------------------------
       autoTable(doc, {
-        startY: y + 66,
-        margin: { left: margin, right: margin },
-        head: [
-          [
-            "ITEM",
-            "CANT.",
-            "UNIDAD",
-            "DETALLE / ESPECIFICACIONES",
-            "MARCA",
-            "PROCEDENCIA",
-            "P. UNIT (Bs)",
-            "SUBTOTAL (Bs)",
-          ],
-        ],
+        startY: y,
+        margin: {
+          left: margin,
+          right: margin,
+          top: topReservado,
+          bottom: impresion ? 85 : 60,
+        },
+        head: [["ITEM", "DESCRIPCIÓN", "UNIDAD", "CANT.", "P.U.", "TOTAL"]],
         body: items.map((it, i) => [
           i + 1,
-          it.cantidad,
-          it.unidad,
           detalleItem(it),
-          it.marca || "—",
-          it.procedencia || "—",
+          it.unidad,
+          it.cantidad,
           formatNumero(it.precioUnitario),
           formatNumero(it.cantidad * it.precioUnitario),
         ]),
         theme: "grid",
         showHead: "everyPage",
-        headStyles: {
-          fillColor: [26, 28, 56],
-          textColor: [255, 255, 255],
-          fontStyle: "bold",
+        headStyles: impresion
+          ? {
+              fillColor: [255, 255, 255],
+              textColor: negro,
+              lineColor: negro,
+              lineWidth: 0.6,
+              fontStyle: "bold",
+              fontSize: 8,
+              halign: "center",
+              valign: "middle",
+              cellPadding: 5,
+            }
+          : {
+              fillColor: [26, 28, 56],
+              textColor: [255, 255, 255],
+              lineColor: [226, 232, 240],
+              lineWidth: 0.6,
+              fontStyle: "bold",
+              fontSize: 8,
+              halign: "center",
+              valign: "middle",
+              cellPadding: 5,
+            },
+        alternateRowStyles: impresion
+          ? { fillColor: [255, 255, 255] }
+          : { fillColor: [248, 250, 252] },
+        styles: {
+          font: "helvetica",
           fontSize: 8,
-          halign: "center",
           cellPadding: 5,
+          textColor: impresion ? negro : [51, 65, 85],
+          lineColor: impresion ? negro : [226, 232, 240],
+          lineWidth: impresion ? 0.5 : 0.6,
         },
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-        styles: { font: "helvetica", fontSize: 8, cellPadding: 5, lineColor: [226, 232, 240] },
         columnStyles: {
-          0: { halign: "center", cellWidth: 26 },
-          1: { halign: "center", cellWidth: 34 },
-          2: { halign: "center", cellWidth: 52 },
-          3: { cellWidth: "auto", valign: "top" },
-          4: { halign: "center", cellWidth: 58, valign: "top" },
-          5: { halign: "center", cellWidth: 62, valign: "top" },
-          6: { halign: "right", cellWidth: 52 },
-          7: { halign: "right", cellWidth: 56, fontStyle: "bold" },
+          0: { halign: "center", cellWidth: 28, valign: "middle" },
+          1: { cellWidth: "auto", valign: "top" },
+          2: { halign: "center", cellWidth: 54, valign: "middle" },
+          3: { halign: "center", cellWidth: 36, valign: "middle" },
+          4: { halign: "right", cellWidth: 60, valign: "middle" },
+          5: {
+            halign: "right",
+            cellWidth: 68,
+            valign: "middle",
+            fontStyle: "bold",
+          },
         },
       })
 
-      y = doc.lastAutoTable.finalY
-
-      asegurarEspacio(150)
-      doc.setFillColor(59, 181, 74)
-      doc.roundedRect(margin, y + 12, contentW, 44, 6, 6, "F")
-      doc.setTextColor(255, 255, 255)
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(11)
-      doc.text("TOTAL GENERAL", margin + 14, y + 31)
-      doc.setFontSize(15)
-      doc.text(
-        `Bs. ${formatNumero(total)}`,
-        pageW - margin - 14,
-        y + 36,
-        { align: "right" }
-      )
-
-      y = y + 12 + 44
+      y = doc.lastAutoTable.finalY + 18
       asegurarEspacio(60)
-      doc.setTextColor(26, 28, 56)
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(9.5)
-      doc.text(
-        doc.splitTextToSize(sonLiteral, contentW - 10),
-        margin,
-        y + 24
-      )
 
-      y = y + 42
-      asegurarEspacio(190)
-      doc.setFillColor(241, 245, 249)
-      doc.setDrawColor(203, 213, 225)
-      doc.setLineWidth(0.6)
-      doc.roundedRect(margin, y + 8, contentW, 92, 6, 6, "FD")
-      doc.setFont("helvetica", "bold")
-      doc.setTextColor(26, 28, 56)
-      doc.setFontSize(9)
-      doc.text("TÉRMINOS DE LA COTIZACIÓN", margin + 12, y + 24)
-      doc.setFont("helvetica", "normal")
-      doc.setTextColor(71, 85, 105)
-      doc.setFontSize(8)
-      const terminos = [
-        "• La presente cotización es una oferta no vinculante y está sujeta a confirmación de stock y disponibilidad.",
-        "• La validez de los precios es de 15 días calendario a partir de la fecha de emisión.",
-        "• Plazo de entrega estimado de 5 a 10 días hábiles, previa confirmación del pedido.",
-        "• Forma de pago: 50% de anticipo y saldo contra entrega (depósito o transferencia bancaria).",
-        "• No incluye instalación ni transporte, salvo acuerdo previo con el asesor comercial.",
-      ]
-      terminos.forEach((t, i) =>
-        doc.text(
-          doc.splitTextToSize(t, contentW - 24),
-          margin + 12,
-          y + 38 + i * 12
-        )
-      )
-
-      y = y + 8 + 92
-      asegurarEspacio(80)
-      doc.setDrawColor(26, 28, 56)
-      doc.setLineWidth(0.8)
-      doc.line(margin, y + 26, margin + 220, y + 26)
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(9)
-      doc.setTextColor(26, 28, 56)
-      doc.text("Firma y sello del vendedor", margin, y + 40)
-      doc.setFont("helvetica", "normal")
-      doc.setTextColor(71, 85, 105)
-      doc.text("Asesor Comercial Estab Group S.R.L.", margin, y + 52)
-      doc.setFont("helvetica", "normal")
-      doc.setFontSize(8.5)
-      doc.text(`N° de Cotización: ${correlativo}`, pageW - margin, y + 40, {
-        align: "right",
-      })
-      doc.text(`Fecha de emisión: ${formatFecha(hoyISO())}  ·  Validez: ${formatFecha(fechaValidez)}`, pageW - margin, y + 52, {
-        align: "right",
-      })
-
-      doc.setFillColor(26, 28, 56)
-      doc.rect(0, pieTop, pageW, 56, "F")
-      doc.setTextColor(255, 255, 255)
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(8.5)
-      doc.text(EMPRESA_NOMBRE, margin, pieTop + 20)
-      doc.setFont("helvetica", "normal")
-      doc.setTextColor(226, 232, 240)
-      doc.setFontSize(7.5)
-      doc.text(`NIT: ${EMPRESA_NIT}`, margin, pieTop + 32)
-      doc.text(
-        doc.splitTextToSize(EMPRESA_DIRECCION, 300),
-        margin,
-        pieTop + 42
-      )
-      doc.setFont("helvetica", "bold")
-      doc.setTextColor(234, 179, 8)
-      doc.text(`Tel/WhatsApp: ${EMPRESA_TELEFONO}`, pageW - margin, pieTop + 20, {
-        align: "right",
-      })
-      doc.setFont("helvetica", "normal")
-      doc.setTextColor(226, 232, 240)
-      doc.text(`Email: ${EMAIL_CONTACT}`, pageW - margin, pieTop + 32, {
-        align: "right",
-      })
-
-      // Marca de agua institucional (isotipo ampliado, opacidad muy baja)
-      const imagenMarca = isotipo || logo
-      const paginas = doc.getNumberOfPages()
-      for (let i = 1; i <= paginas; i++) {
-        if (!imagenMarca) break
-        doc.setPage(i)
-        const maxW = pageW * 0.62
-        const maxH = pageH * 0.62
-        let w = maxW
-        let h = (maxW * imagenMarca.h) / imagenMarca.w
-        if (h > maxH) {
-          h = maxH
-          w = (maxH * imagenMarca.w) / imagenMarca.h
-        }
-        doc.setGState(new doc.GState({ opacity: 0.09 }))
-        doc.addImage(
-          imagenMarca.dataUrl,
-          imagenMarca.formato,
-          (pageW - w) / 2,
-          (pageH - h) / 2,
-          w,
-          h
-        )
-        doc.setGState(new doc.GState({ opacity: 1 }))
+      // ------------------------------------------------------------
+      // TOTAL GENERAL
+      // ------------------------------------------------------------
+      if (impresion) {
+        doc.setDrawColor(...negro)
+        doc.setLineWidth(0.8)
+        doc.line(margin, y - 4, pageW - margin, y - 4)
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(11)
+        doc.setTextColor(...negro)
+        doc.text("TOTAL GENERAL", margin, y + 16)
+        doc.setFontSize(13)
+        doc.text(`Bs. ${formatNumero(total)}`, pageW - margin, y + 16, {
+          align: "right",
+        })
+        y += 30
+      } else {
+        doc.setFillColor(59, 181, 74)
+        doc.roundedRect(margin, y, contentW, 42, 6, 6, "F")
+        doc.setTextColor(255, 255, 255)
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(11)
+        doc.text("TOTAL GENERAL", margin + 14, y + 26)
+        doc.setFontSize(15)
+        doc.text(`Bs. ${formatNumero(total)}`, pageW - margin - 14, y + 27, {
+          align: "right",
+        })
+        y += 58
       }
 
-      doc.save(`Cotizacion_EstabGroup_${hoyISO().replace(/-/g, "")}.pdf`)
+      // ------------------------------------------------------------
+      // TOTAL EN LITERAL
+      // ------------------------------------------------------------
+      asegurarEspacio(36)
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(9.5)
+      doc.setTextColor(impresion ? negro[0] : 26, impresion ? negro[1] : 28, impresion ? negro[2] : 56)
+      const lineasLiteral = doc.splitTextToSize(sonLiteral, contentW)
+      doc.text(lineasLiteral, margin, y + 12)
+      y += lineasLiteral.length * 12 + 18
+
+      // ------------------------------------------------------------
+      // TÉRMINOS (EDITABLES DESDE ADMINISTRACIÓN)
+      // ------------------------------------------------------------
+      asegurarEspacio(40)
+      doc.setDrawColor(...(impresion ? negro : [203, 213, 225]))
+      doc.setLineWidth(0.6)
+      doc.line(margin, y, pageW - margin, y)
+      y += 16
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(9.5)
+      doc.setTextColor(impresion ? negro[0] : 26, impresion ? negro[1] : 28, impresion ? negro[2] : 56)
+      doc.text("TÉRMINOS DE LA COTIZACIÓN", margin, y)
+      y += 14
+      doc.setFont("helvetica", "normal")
+      doc.setFontSize(8.5)
+      doc.setTextColor(impresion ? negro[0] : 71, impresion ? negro[1] : 85, impresion ? negro[2] : 105)
+      terminos.forEach((termino) => {
+        const lineas = doc.splitTextToSize(termino, contentW)
+        asegurarEspacio(lineas.length * 11 + 4)
+        doc.text(lineas, margin, y)
+        y += lineas.length * 11 + 4
+      })
+
+      // ------------------------------------------------------------
+      // FIRMA Y SELLO
+      // ------------------------------------------------------------
+      asegurarEspacio(70)
+      doc.setDrawColor(...(impresion ? negro : [26, 28, 56]))
+      doc.setLineWidth(0.8)
+      doc.line(margin, y + 18, margin + 220, y + 18)
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(9)
+      doc.setTextColor(impresion ? negro[0] : 26, impresion ? negro[1] : 28, impresion ? negro[2] : 56)
+      doc.text("Firma y sello del vendedor", margin, y + 32)
+      doc.setFont("helvetica", "normal")
+      doc.setTextColor(impresion ? negro[0] : 71, impresion ? negro[1] : 85, impresion ? negro[2] : 105)
+      doc.text("Asesor Comercial Estab Group S.R.L.", margin, y + 44)
+      doc.setFontSize(8.5)
+      doc.text(`N° de Cotización: ${correlativo}`, pageW - margin, y + 32, {
+        align: "right",
+      })
+      doc.text(`Fecha de emisión: ${fechaEmision}`, pageW - margin, y + 44, {
+        align: "right",
+      })
+
+      // ------------------------------------------------------------
+      // BANNER, PIE Y MARCA DE AGUA (SOLO MODO DIGITAL)
+      // ------------------------------------------------------------
+      if (!impresion) {
+        const imagenMarca = isotipo || logo
+        const paginas = doc.getNumberOfPages()
+        for (let i = 1; i <= paginas; i++) {
+          doc.setPage(i)
+
+          const altoBanner = 104
+          doc.setFillColor(26, 28, 56)
+          doc.rect(0, 0, pageW, altoBanner, "F")
+
+          if (logo) {
+            const altoLogo = 60
+            const anchoLogo = Math.min((altoLogo * logo.w) / logo.h, 200)
+            doc.addImage(
+              logo.dataUrl,
+              logo.formato,
+              margin,
+              (altoBanner - altoLogo) / 2,
+              anchoLogo,
+              altoLogo
+            )
+          }
+
+          const xDer = pageW - margin
+          const anchoDerecha = 255
+          let ly = 30
+          doc.setTextColor(255, 255, 255)
+          doc.setFont("helvetica", "bold")
+          doc.setFontSize(15)
+          doc.text(EMPRESA_NOMBRE, xDer, ly, { align: "right" })
+          ly += 15
+          doc.setFont("helvetica", "normal")
+          doc.setFontSize(8.5)
+          doc.setTextColor(226, 232, 240)
+          doc.text(`NIT: ${EMPRESA_NIT}`, xDer, ly, { align: "right" })
+          ly += 12
+          doc
+            .splitTextToSize(`Dirección: ${EMPRESA_DIRECCION}`, anchoDerecha)
+            .forEach((linea) => {
+              doc.text(linea, xDer, ly, { align: "right" })
+              ly += 10
+            })
+          doc.setTextColor(234, 179, 8)
+          doc.text(
+            `Tel/WhatsApp: ${EMPRESA_TELEFONO}  ·  ${EMAIL_CONTACT}`,
+            xDer,
+            ly,
+            { align: "right" }
+          )
+
+          doc.setFillColor(26, 28, 56)
+          doc.rect(0, pieTop, pageW, 56, "F")
+          doc.setTextColor(255, 255, 255)
+          doc.setFont("helvetica", "bold")
+          doc.setFontSize(8.5)
+          doc.text(EMPRESA_NOMBRE, margin, pieTop + 20)
+          doc.setFont("helvetica", "normal")
+          doc.setTextColor(226, 232, 240)
+          doc.setFontSize(7.5)
+          doc.text(`NIT: ${EMPRESA_NIT}`, margin, pieTop + 32)
+          doc.text(
+            doc.splitTextToSize(EMPRESA_DIRECCION, 300),
+            margin,
+            pieTop + 42
+          )
+          doc.setFont("helvetica", "bold")
+          doc.setTextColor(234, 179, 8)
+          doc.text(`Tel/WhatsApp: ${EMPRESA_TELEFONO}`, pageW - margin, pieTop + 20, {
+            align: "right",
+          })
+          doc.setFont("helvetica", "normal")
+          doc.setTextColor(226, 232, 240)
+          doc.text(`Email: ${EMAIL_CONTACT}`, pageW - margin, pieTop + 32, {
+            align: "right",
+          })
+
+          if (imagenMarca) {
+            const maxW = pageW * 0.62
+            const maxH = pageH * 0.62
+            let w = maxW
+            let h = (maxW * imagenMarca.h) / imagenMarca.w
+            if (h > maxH) {
+              h = maxH
+              w = (maxH * imagenMarca.w) / imagenMarca.h
+            }
+            doc.setGState(new doc.GState({ opacity: 0.09 }))
+            doc.addImage(
+              imagenMarca.dataUrl,
+              imagenMarca.formato,
+              (pageW - w) / 2,
+              (pageH - h) / 2,
+              w,
+              h
+            )
+            doc.setGState(new doc.GState({ opacity: 1 }))
+          }
+        }
+      }
+
+      const sufijo = impresion ? "Impresion" : "Digital"
+      doc.save(
+        `Cotizacion_EstabGroup_${sufijo}_${hoyISO().replace(/-/g, "")}.pdf`
+      )
     } finally {
       setExportando(null)
     }
@@ -460,244 +598,235 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
     if (items.length === 0) return
     setExportando("excel")
     try {
-      const NAVY = { rgb: "1A1C38" }
-      const BRAND = { rgb: "3BB54A" }
+      const BLACK = { rgb: "000000" }
       const WHITE = { rgb: "FFFFFF" }
-      const BORDER = { rgb: "E2E8F0" }
+      const terminos = splitTerminos(terminosTexto)
+      const fechaEmision = formatFecha(hoyISO())
 
       const filas = [
-        [EMPRESA_NOMBRE, "", "", "", "", "", "", ""],
-        ["COTIZACIÓN DE PRODUCTOS Y SERVICIOS", "", "", "", "", "", "", ""],
-        [`Dirección: ${EMPRESA_DIRECCION}`, "", "", "", "", "", "", ""],
-        [`NIT: ${EMPRESA_NIT}   ·   ${EMPRESA_TELEFONO}   ·   ${EMAIL_CONTACT}`, "", "", "", "", "", "", ""],
-        [],
-        ["DATOS DEL CLIENTE", "", "", "", "", "", "", ""],
-        ["Cliente:", cliente || "—", "", "", "Fecha de emisión:", formatFecha(hoyISO()), "", ""],
-        ["NIT / CI:", nitCi || "—", "", "", "Fecha de validez:", formatFecha(fechaValidez), "", ""],
-        ["Atención a:", atencion || "—", "", "", "N° de Cotización:", correlativo, "", ""],
-        [],
+        [EMPRESA_NOMBRE, "", "", "", "", ""],
+        [`REF.: ${REFERENCIA_COTIZACION}`, "", "", "", "", ""],
         [
-          "ITEM",
-          "CANTIDAD",
-          "UNIDAD",
-          "DETALLE / ESPECIFICACIONES",
-          "MARCA",
-          "PROCEDENCIA",
-          "PRECIO UNITARIO (Bs)",
-          "SUBTOTAL (Bs)",
+          `NIT: ${EMPRESA_NIT}   ·   ${EMPRESA_TELEFONO}   ·   ${EMAIL_CONTACT}`,
+          "",
+          "",
+          "",
+          "",
+          "",
         ],
+        [],
+        ["CLIENTE:", cliente || "—", "", "", "FECHA:", fechaEmision],
+        ["NIT / CI:", nitCi || "—", "", "", "N° COTIZACIÓN:", correlativo],
+        ["ATENCIÓN A:", atencion || "—", "", "", "", ""],
+        [],
+        ["ITEM", "DESCRIPCIÓN", "UNIDAD", "CANT.", "P.U.", "TOTAL"],
         ...items.map((it, i) => [
           i + 1,
-          it.cantidad,
-          it.unidad,
           detalleItem(it),
-          it.marca || "",
-          it.procedencia || "",
+          it.unidad,
+          it.cantidad,
           round2(it.precioUnitario),
           round2(it.cantidad * it.precioUnitario),
         ]),
         [],
-        ["TOTAL GENERAL (Bs):", "", "", "", "", "", "", round2(total)],
-        ["SON: " + totalLiteral, "", "", "", "", "", "", ""],
+        ["TOTAL GENERAL", "", "", "", "", round2(total)],
+        ["SON:", totalLiteral, "", "", "", ""],
         [],
-        ["TÉRMINOS DE LA COTIZACIÓN", "", "", "", "", "", "", ""],
-        ["• La presente cotización es una oferta no vinculante y está sujeta a confirmación de stock y disponibilidad.", "", "", "", "", "", "", ""],
-        ["• La validez de los precios es de 15 días calendario a partir de la fecha de emisión.", "", "", "", "", "", "", ""],
-        ["• Plazo de entrega estimado de 5 a 10 días hábiles, previa confirmación del pedido.", "", "", "", "", "", "", ""],
-        ["• Forma de pago: 50% de anticipo y saldo contra entrega (depósito o transferencia bancaria).", "", "", "", "", "", "", ""],
-        ["• No incluye instalación ni transporte, salvo acuerdo previo con el asesor comercial.", "", "", "", "", "", "", ""],
+        ["TÉRMINOS DE LA COTIZACIÓN", "", "", "", "", ""],
+        ...terminos.map((termino) => [termino, "", "", "", "", ""]),
         [],
-        ["Firma y sello del vendedor", "", "", "", "", `N° ${correlativo}`, "", ""],
-        ["Asesor Comercial Estab Group S.R.L.", "", "", "", "", `Fecha: ${formatFecha(hoyISO())}`, "", ""],
+        ["Firma y sello del vendedor", "", "", "", "", `N° ${correlativo}`],
       ]
 
       const ws = XLSX.utils.aoa_to_sheet(filas)
 
+      const cell = (r, c) => ws[XLSX.utils.encode_cell({ r, c })]
       const styleCell = (r, c, s) => {
-        const addr = XLSX.utils.encode_cell({ r, c })
-        if (ws[addr]) ws[addr].s = s
+        const target = cell(r, c)
+        if (target) target.s = s
       }
-      const merge = (r, c1, c2) =>
-        ws["!merges"] = [...(ws["!merges"] || []), { s: { r, c: c1 }, e: { r, c: c2 } }]
+      const merge = (r, c1, c2) => {
+        ws["!merges"] = [
+          ...(ws["!merges"] || []),
+          { s: { r, c: c1 }, e: { r, c: c2 } },
+        ]
+      }
+      const bordeFino = {
+        top: { style: "thin", color: BLACK },
+        bottom: { style: "thin", color: BLACK },
+        left: { style: "thin", color: BLACK },
+        right: { style: "thin", color: BLACK },
+      }
 
-      // ------------------------------------------------------------
-      // 1) ENCABEZADO PRINCIPAL (filas 0-3), fondo navy
-      // ------------------------------------------------------------
-      for (let r = 0; r <= 3; r++) {
-        merge(r, 0, 7)
-        for (let c = 0; c <= 7; c++) {
+      // Encabezado institucional (sin color, solo texto negro)
+      for (let r = 0; r <= 2; r++) {
+        merge(r, 0, 5)
+        for (let c = 0; c <= 5; c++) {
           styleCell(r, c, {
-            font: { name: "Calibri", sz: r === 0 ? 18 : r === 1 ? 13 : 10, bold: r === 0 || r === 1, color: WHITE },
-            fill: { patternType: "solid", fgColor: { rgb: "1A1C38" } },
-            alignment: { horizontal: r === 1 || r === 2 ? "left" : "center", vertical: "center" },
-            border: { bottom: { style: "hair", color: { rgb: "3D4056" } } },
+            font: {
+              name: "Calibri",
+              sz: r === 0 ? 16 : r === 1 ? 12 : 9,
+              bold: r <= 1,
+              color: BLACK,
+            },
+            fill: { patternType: "solid", fgColor: WHITE },
+            alignment: {
+              horizontal: r === 2 ? "left" : "center",
+              vertical: "center",
+            },
           })
         }
       }
 
-      // ------------------------------------------------------------
-      // 2) DATOS DEL CLIENTE (filas 5-8)
-      // ------------------------------------------------------------
-      merge(5, 0, 7)
-      for (let c = 0; c <= 7; c++) {
-        styleCell(5, c, {
-          font: { name: "Calibri", sz: 11, bold: true, color: NAVY },
-          alignment: { horizontal: "left", vertical: "center" },
-          border: { bottom: { style: "medium", color: BORDER } },
-        })
-      }
-      for (let r = 6; r <= 8; r++) {
+      // Datos del cliente
+      for (let r = 4; r <= 6; r++) {
         merge(r, 1, 3)
-        merge(r, 5, 7)
-        for (let c = 0; c <= 7; c++) {
+        for (let c = 0; c <= 5; c++) {
           styleCell(r, c, {
-            font: { name: "Calibri", sz: 10, color: { rgb: "334155" } },
-            alignment: { vertical: "center", horizontal: "left" },
+            font: { name: "Calibri", sz: 10, bold: c === 0 || c === 4, color: BLACK },
+            fill: { patternType: "solid", fgColor: WHITE },
+            alignment: { horizontal: "left", vertical: "center" },
           })
         }
-        styleCell(r, 0, { font: { name: "Calibri", sz: 10, bold: true, color: NAVY }, alignment: { vertical: "center" } })
-        styleCell(r, 4, { font: { name: "Calibri", sz: 10, bold: true, color: NAVY }, alignment: { vertical: "center", horizontal: "right" } })
       }
 
-      // ------------------------------------------------------------
-      // 3) TABLA DE PRODUCTOS
-      // ------------------------------------------------------------
-      const headerRow = 10
-      const firstData = 11
+      const headerRow = 8
+      const firstData = 9
       const lastData = firstData + items.length - 1
       const totalRow = lastData + 2
       const literalRow = totalRow + 1
       const termsTitleRow = literalRow + 2
       const termsStart = termsTitleRow + 1
-      const termsRows = 5
-      const firmaRow = termsStart + termsRows + 1
+      const firmaRow = termsStart + terminos.length + 1
 
-      for (let c = 0; c <= 7; c++) {
+      // Cabecera de la tabla: negrita, centrada, fondo blanco
+      for (let c = 0; c <= 5; c++) {
         styleCell(headerRow, c, {
-          font: { name: "Calibri", sz: 10, bold: true, color: WHITE },
-          fill: { patternType: "solid", fgColor: { rgb: "1A1C38" } },
-          alignment: { horizontal: "center", vertical: "center", wrapText: true },
-          border: { top: { style: "thin", color: BORDER }, bottom: { style: "thin", color: BORDER } },
+          font: { name: "Calibri", sz: 10, bold: true, color: BLACK },
+          fill: { patternType: "solid", fgColor: WHITE },
+          alignment: {
+            horizontal: "center",
+            vertical: "center",
+            wrapText: true,
+          },
+          border: bordeFino,
         })
-      }
-      for (let r = firstData; r <= lastData; r++) {
-        const esPar = (r - firstData) % 2 === 1
-        for (let c = 0; c <= 7; c++) {
-          const esMonto = c === 6 || c === 7
-          const cell = ws[XLSX.utils.encode_cell({ r, c })]
-          cell.s = {
-            font: { name: "Calibri", sz: 10, bold: esMonto, color: { rgb: esMonto ? "1A1C38" : "334155" } },
-            fill: { patternType: "solid", fgColor: { rgb: esPar ? "F8FAFC" : "FFFFFF" } },
-            alignment: {
-              horizontal: c <= 2 || c === 4 || c === 5 ? "center" : esMonto ? "right" : "left",
-              vertical: "center",
-              wrapText: c === 3,
-            },
-            border: { top: { style: "hair", color: BORDER }, bottom: { style: "hair", color: BORDER } },
-          }
-        }
-        ws[XLSX.utils.encode_cell({ r, c: 1 })].z = "0"
-        ws[XLSX.utils.encode_cell({ r, c: 6 })].z = "#,##0.00"
-        ws[XLSX.utils.encode_cell({ r, c: 7 })].z = "#,##0.00"
       }
 
-      // ------------------------------------------------------------
-      // 4) BANNER DE TOTAL GENERAL
-      // ------------------------------------------------------------
-      merge(totalRow, 0, 6)
-      for (let c = 0; c <= 7; c++) {
+      // Filas de productos
+      for (let r = firstData; r <= lastData; r++) {
+        for (let c = 0; c <= 5; c++) {
+          const esMonto = c === 4 || c === 5
+          styleCell(r, c, {
+            font: {
+              name: "Calibri",
+              sz: 10,
+              bold: esMonto,
+              color: BLACK,
+            },
+            fill: { patternType: "solid", fgColor: WHITE },
+            alignment: {
+              horizontal: c === 1 ? "left" : esMonto ? "right" : "center",
+              vertical: "center",
+              wrapText: c === 1,
+            },
+            border: bordeFino,
+          })
+        }
+        cell(r, 3).z = "0"
+        cell(r, 4).z = "#,##0.00"
+        cell(r, 5).z = "#,##0.00"
+      }
+
+      // Total general
+      merge(totalRow, 0, 4)
+      for (let c = 0; c <= 5; c++) {
         styleCell(totalRow, c, {
-          font: { name: "Calibri", sz: 13, bold: true, color: WHITE },
-          fill: { patternType: "solid", fgColor: BRAND },
-          alignment: { vertical: "center", horizontal: c === 7 ? "right" : "left" },
+          font: { name: "Calibri", sz: 12, bold: true, color: BLACK },
+          fill: { patternType: "solid", fgColor: WHITE },
+          alignment: {
+            horizontal: c === 5 ? "right" : "left",
+            vertical: "center",
+          },
+          border: bordeFino,
         })
       }
-      ws[XLSX.utils.encode_cell({ r: totalRow, c: 7 })].z = "#,##0.00"
-      merge(literalRow, 0, 7)
-      for (let c = 0; c <= 7; c++) {
+      cell(totalRow, 5).z = "#,##0.00"
+
+      // Total en literal
+      merge(literalRow, 0, 5)
+      for (let c = 0; c <= 5; c++) {
         styleCell(literalRow, c, {
-          font: { name: "Calibri", sz: 10, bold: true, color: NAVY },
-          fill: { patternType: "solid", fgColor: { rgb: "F8FAFC" } },
+          font: { name: "Calibri", sz: 10, bold: true, color: BLACK },
+          fill: { patternType: "solid", fgColor: WHITE },
           alignment: { horizontal: "left", vertical: "center", wrapText: true },
         })
       }
-      merge(termsTitleRow, 0, 7)
-      for (let c = 0; c <= 7; c++) {
+
+      // Términos editables
+      merge(termsTitleRow, 0, 5)
+      for (let c = 0; c <= 5; c++) {
         styleCell(termsTitleRow, c, {
-          font: { name: "Calibri", sz: 10, bold: true, color: NAVY },
+          font: { name: "Calibri", sz: 10, bold: true, color: BLACK },
+          fill: { patternType: "solid", fgColor: WHITE },
           alignment: { horizontal: "left", vertical: "center" },
-          border: { bottom: { style: "medium", color: BORDER } },
         })
       }
-      for (let r = termsStart; r < termsStart + termsRows; r++) {
-        merge(r, 0, 7)
-        for (let c = 0; c <= 7; c++) {
+      for (let r = termsStart; r < termsStart + terminos.length; r++) {
+        merge(r, 0, 5)
+        for (let c = 0; c <= 5; c++) {
           styleCell(r, c, {
-            font: { name: "Calibri", sz: 9, color: { rgb: "475569" } },
+            font: { name: "Calibri", sz: 9, color: BLACK },
+            fill: { patternType: "solid", fgColor: WHITE },
             alignment: { horizontal: "left", vertical: "top", wrapText: true },
           })
         }
       }
+
+      // Firma
       merge(firmaRow, 0, 4)
-      merge(firmaRow, 5, 7)
-      for (let c = 0; c <= 7; c++) {
+      for (let c = 0; c <= 5; c++) {
         styleCell(firmaRow, c, {
-          font: { name: "Calibri", sz: 9, bold: true, color: NAVY },
-          alignment: { horizontal: c >= 5 ? "right" : "left", vertical: "center" },
-          border: { top: { style: "medium", color: NAVY } },
+          font: { name: "Calibri", sz: 9, bold: true, color: BLACK },
+          fill: { patternType: "solid", fgColor: WHITE },
+          alignment: { horizontal: c === 5 ? "right" : "left", vertical: "center" },
+          border: { top: { style: "thin", color: BLACK } },
         })
       }
 
-      // ------------------------------------------------------------
-      // ANCHO DE COLUMNAS Y ALTURA DE FILAS
-      // ------------------------------------------------------------
-      const anchoColumna = (idx, min, max) => {
-        let ancho = min
-        filas.forEach((fila) => {
-          const valor = fila[idx]
-          if (valor === null || valor === undefined) return
-          const largo = String(valor)
-            .split("\n")
-            .reduce((m, linea) => Math.max(m, linea.length), 0)
-          ancho = Math.max(ancho, largo + 2)
-        })
-        return Math.min(ancho, max)
-      }
       ws["!cols"] = [
-        { wch: anchoColumna(0, 6, 10) },
-        { wch: anchoColumna(1, 10, 14) },
-        { wch: anchoColumna(2, 12, 16) },
-        { wch: anchoColumna(3, 30, 60) },
-        { wch: anchoColumna(4, 12, 18) },
-        { wch: anchoColumna(5, 12, 18) },
-        { wch: anchoColumna(6, 14, 22) },
-        { wch: anchoColumna(7, 14, 22) },
+        { wch: 6 },
+        { wch: 52 },
+        { wch: 11 },
+        { wch: 8 },
+        { wch: 14 },
+        { wch: 15 },
       ]
       ws["!rows"] = [
-        { hpt: 30 },
         { hpt: 26 },
-        { hpt: 16 },
-        { hpt: 16 },
-        { hpt: 8 },
         { hpt: 20 },
+        { hpt: 14 },
+        { hpt: 8 },
         { hpt: 18 },
         { hpt: 18 },
         { hpt: 18 },
         { hpt: 8 },
         { hpt: 26 },
         ...items.map((it) => ({
-          hpt: it.especificaciones?.length ? 20 + it.especificaciones.length * 12 : 20,
+          hpt: Math.max(20, 14 + splitTerminos(detalleItem(it)).length * 12),
         })),
         { hpt: 8 },
+        { hpt: 24 },
         { hpt: 30 },
-        { hpt: 34 },
         { hpt: 8 },
         { hpt: 20 },
-        ...Array.from({ length: termsRows }, () => ({ hpt: 30 })),
+        ...terminos.map((termino) => ({
+          hpt: Math.max(16, Math.ceil(termino.length / 100) * 15 + 6),
+        })),
         { hpt: 8 },
-        { hpt: 28 },
-        { hpt: 16 },
+        { hpt: 24 },
       ]
+
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, "Cotizacion")
       XLSX.writeFile(wb, `Cotizacion_EstabGroup_${hoyISO().replace(/-/g, "")}.xlsx`)
@@ -735,7 +864,6 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
       `Cliente: ${cliente || "—"}`,
       `NIT/CI: ${nitCi || "—"}`,
       `Teléfono: ${telefonoCliente || "—"}`,
-      `Fecha de validez: ${formatFecha(fechaValidez)}`,
     ].join("\n")
 
     const mensaje = esInterno
@@ -799,7 +927,7 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Modo Cotizador"
+        aria-label="Cotizar"
       >
         <header className="shrink-0 bg-[#1A1C38]">
           <div className="flex items-center justify-between gap-4 px-6 py-5">
@@ -809,20 +937,36 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
               </span>
               <div>
                 <h2 className="text-lg font-extrabold tracking-wide text-white">
-                  Modo Cotizador
+                  Cotizar
                 </h2>
                 <p className="text-xs text-white/60">
                   {EMPRESA_NOMBRE} · Propuesta comercial inmediata
                 </p>
               </div>
             </div>
-            <button
-              onClick={onClose}
-              aria-label="Cerrar cotizador"
-              className="cursor-pointer rounded-full bg-white/10 p-2 text-white transition hover:bg-red-500/80"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <div className="flex items-center gap-2">
+              {esAdmin && (
+                <button
+                  onClick={() => {
+                    setTerminosError("")
+                    setTerminosOpen(true)
+                  }}
+                  aria-label="Editar términos de cotización"
+                  title="Términos de Cotización"
+                  className="flex cursor-pointer items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-[#EAB308] hover:text-[#1A1C38]"
+                >
+                  <Settings2 className="h-4 w-4" />
+                  <span className="hidden sm:inline">Términos</span>
+                </button>
+              )}
+              <button
+                onClick={onClose}
+                aria-label="Cerrar cotizador"
+                className="cursor-pointer rounded-full bg-white/10 p-2 text-white transition hover:bg-red-500/80"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
           <div className="h-1 w-full bg-gradient-to-r from-[#3BB54A] via-[#EAB308] to-[#06B6D4]" />
         </header>
@@ -864,18 +1008,18 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
                   className={inputClass}
                 />
               </label>
-              <label className="block">
-                <span className="mb-1 block text-xs font-semibold text-slate-500">
-                  Fecha de validez (por defecto {DIAS_VALIDEZ} días)
-                </span>
-                <input
-                  type="date"
-                  min={hoyISO()}
-                  value={fechaValidez}
-                  onChange={(e) => setFechaValidez(e.target.value)}
-                  className={inputClass}
-                />
-              </label>
+              <div className="rounded-xl bg-slate-50 px-4 py-3 text-xs ring-1 ring-slate-200 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-slate-500">
+                  <span>
+                    <strong className="font-bold text-navy">Fecha de emisión:</strong>{" "}
+                    {formatFecha(hoyISO())}
+                  </span>
+                  <span>
+                    <strong className="font-bold text-navy">N° de Cotización:</strong>{" "}
+                    {correlativo}
+                  </span>
+                </div>
+              </div>
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-xs font-semibold text-slate-500">
                   Teléfono / WhatsApp del Cliente *
@@ -931,7 +1075,7 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
                 <Inbox className="mb-3 h-10 w-10 text-slate-300" />
                 <p className="font-bold text-navy">Sin productos en la cotización</p>
                 <p className="mt-1 text-sm text-slate-500">
-                  Selecciona productos en el catálogo y vuelve a abrir el Modo Cotizador.
+                  Selecciona productos en el catálogo y vuelve a abrir Cotizar.
                 </p>
               </div>
             ) : (
@@ -1101,19 +1245,62 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
 
         <footer className="shrink-0 border-t border-slate-200 bg-white px-6 py-4">
           <div className="flex flex-col gap-3 sm:flex-row">
-            <motion.button
-              whileTap={{ scale: deshabilitado || exportando ? 1 : 0.97 }}
-              onClick={exportToPDF}
-              disabled={deshabilitado || !!exportando}
-              className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-red-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-red-600/25 transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {exportando === "pdf" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <FileText className="h-4 w-4" />
-              )}
-              {exportando === "pdf" ? "Generando PDF..." : "Descargar PDF"}
-            </motion.button>
+            <div className="relative flex-1">
+              <motion.button
+                whileTap={{ scale: deshabilitado || exportando ? 1 : 0.97 }}
+                onClick={() => setPdfMenuOpen((v) => !v)}
+                disabled={deshabilitado || !!exportando}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-red-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-red-600/25 transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {exportando?.startsWith("pdf") ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileText className="h-4 w-4" />
+                )}
+                {exportando?.startsWith("pdf")
+                  ? "Generando PDF..."
+                  : "Descargar PDF"}
+              </motion.button>
+              <AnimatePresence>
+                {pdfMenuOpen && !deshabilitado && !exportando && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-2xl bg-white p-1.5 shadow-2xl ring-1 ring-slate-200"
+                  >
+                    <button
+                      onClick={() => exportToPDF("digital")}
+                      className="flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-slate-100"
+                    >
+                      <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#1A1C38]" />
+                      <span>
+                        <span className="block text-xs font-bold text-navy">
+                          PDF Digital
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          Con logo, marca de agua y pie institucional.
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => exportToPDF("print")}
+                      className="flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-slate-100"
+                    >
+                      <FileText className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
+                      <span>
+                        <span className="block text-xs font-bold text-navy">
+                          PDF para Impresión
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          Blanco y negro, sin banner ni marca de agua.
+                        </span>
+                      </span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
             <motion.button
               whileTap={{ scale: deshabilitado || exportando ? 1 : 0.97 }}
               onClick={exportToExcel}
@@ -1144,6 +1331,81 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
               : "Cotización pública: el resumen se envía directo a Estab Group."}
           </p>
         </footer>
+
+        <AnimatePresence>
+          {terminosOpen && (
+            <motion.div
+              className="fixed inset-0 z-[130] flex items-center justify-center bg-[#0B0D1F]/70 p-4 backdrop-blur-sm"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !terminosGuardando && setTerminosOpen(false)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Términos de Cotización"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h3 className="text-base font-extrabold text-navy">
+                      Términos de Cotización
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Este texto se imprime en el PDF y el Excel de todas las
+                      cotizaciones. Escribe un término por línea.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => !terminosGuardando && setTerminosOpen(false)}
+                    aria-label="Cerrar términos"
+                    className="cursor-pointer rounded-full bg-slate-100 p-2 text-slate-500 transition hover:bg-slate-200"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <textarea
+                  value={terminosTexto}
+                  onChange={(e) => setTerminosTexto(e.target.value)}
+                  rows={9}
+                  className="mt-4 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-relaxed text-navy outline-none transition focus:border-brand-green focus:bg-white focus:ring-2 focus:ring-brand-green/20"
+                  placeholder="• Escribe aquí los términos de la cotización..."
+                />
+                {terminosError && (
+                  <p className="mt-2 text-xs font-semibold text-red-500">
+                    {terminosError}
+                  </p>
+                )}
+                <div className="mt-5 flex justify-end gap-2">
+                  <button
+                    onClick={() => setTerminosOpen(false)}
+                    disabled={terminosGuardando}
+                    className="cursor-pointer rounded-full bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={guardarTerminos}
+                    disabled={terminosGuardando}
+                    className="flex cursor-pointer items-center gap-2 rounded-full bg-[#3BB54A] px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-green/25 transition hover:bg-[#2e943c] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {terminosGuardando ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
+                    {terminosGuardando ? "Guardando..." : "Guardar"}
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.aside>
     </motion.div>
   )

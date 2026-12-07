@@ -246,7 +246,7 @@ function Navbar() {
                 className="hidden items-center gap-2 rounded-full border border-[#EAB308]/50 bg-[#EAB308]/10 px-4 py-2 text-sm font-bold text-[#EAB308] transition hover:bg-[#EAB308] hover:text-white md:flex"
               >
                 <Calculator className="h-4 w-4" />
-                Modo Cotizador
+                Cotizar
               </Link>
 
               <span
@@ -406,7 +406,7 @@ function Navbar() {
                     className="flex items-center justify-center gap-2 rounded-full bg-brand-green px-4 py-2 text-sm font-bold text-white transition hover:bg-brand-green-dark"
                   >
                     <Calculator className="h-4 w-4" />
-                    Modo Cotizador
+                    Cotizar
                   </Link>
                   <button
                     onClick={() => {

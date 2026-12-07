@@ -179,6 +179,11 @@ export const api = {
   updatePerfil: (datos) =>
     request("/perfil.php", { method: "PUT", body: datos }),
 
+  getConfiguracion: () => request("/configuracion.php"),
+
+  updateConfiguracion: (datos) =>
+    request("/configuracion.php", { method: "PUT", body: datos }),
+
   getUsuarios: async () => {
     const data = await request("/usuarios.php")
     return data.usuarios || []

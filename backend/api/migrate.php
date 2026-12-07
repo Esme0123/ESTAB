@@ -64,6 +64,12 @@ $tables = [
         especificacion VARCHAR(500) NOT NULL,
         CONSTRAINT fk_specs_producto FOREIGN KEY (producto_id) REFERENCES productos(id) ON DELETE CASCADE
     ) ENGINE=InnoDB',
+
+    'configuracion_sistema' => 'CREATE TABLE IF NOT EXISTS configuracion_sistema (
+        clave VARCHAR(100) NOT NULL PRIMARY KEY,
+        valor TEXT NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB',
 ];
 
 foreach ($tables as $sql) {
@@ -401,6 +407,23 @@ if ($osiCount === 0) {
         'osi',
         json_encode(['catalogo', 'cotizador', 'precios', 'usuarios'], JSON_UNESCAPED_UNICODE),
     ]);
+}
+
+// ---------- Configuración del sistema (términos de cotización) ----------
+$configCount = (int) $db
+    ->query("SELECT COUNT(*) FROM configuracion_sistema WHERE clave = 'terminos_cotizacion'")
+    ->fetchColumn();
+if ($configCount === 0) {
+    $terminosDefault = implode("\n", [
+        '• La presente cotización es una oferta no vinculante y está sujeta a confirmación de stock y disponibilidad.',
+        '• La validez de los precios es de 15 días calendario a partir de la fecha de emisión.',
+        '• Plazo de entrega estimado de 5 a 10 días hábiles, previa confirmación del pedido.',
+        '• Forma de pago: 50% de anticipo y saldo contra entrega (depósito o transferencia bancaria).',
+        '• No incluye instalación ni transporte, salvo acuerdo previo con el asesor comercial.',
+    ]);
+    $db->prepare(
+        'INSERT INTO configuracion_sistema (clave, valor) VALUES (?, ?)'
+    )->execute(['terminos_cotizacion', $terminosDefault]);
 }
 
 jsonResponse([

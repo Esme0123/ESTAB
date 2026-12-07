@@ -13,7 +13,7 @@ import {
   Power,
   TriangleAlert,
 } from "lucide-react"
-import { CATEGORIES, findCategoria, buildWhatsAppUrl, buildMultiQuoteWhatsAppUrl } from "../data/mockProducts"
+import { CATEGORIES, findCategoria, buildWhatsAppUrl } from "../data/mockProducts"
 import ProductDetailModal from "../components/ProductDetailModal"
 import ProductSearch from "../components/ProductSearch"
 import CotizadorPanel from "../components/CotizadorPanel"
@@ -630,21 +630,12 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
                 <motion.button
                   whileTap={{ scale: 0.97 }}
                   onClick={() => setCotizadorOpen(true)}
-                  className="flex cursor-pointer items-center gap-2 rounded-full border border-[#EAB308]/60 bg-[#1A1C38]/90 px-4 py-2 text-sm font-bold text-[#EAB308] shadow-lg shadow-black/20 transition hover:border-[#EAB308] hover:bg-[#1A1C38]"
+                  className="flex cursor-pointer items-center gap-2 rounded-full bg-[#EAB308] px-4 py-2 text-sm font-bold text-[#1A1C38] shadow-lg shadow-yellow-500/30 transition hover:bg-[#f5c518]"
                 >
                   <Calculator className="h-4 w-4" />
-                  Modo Cotizador
+                  Cotizar
                 </motion.button>
               )}
-              <a
-                href={buildMultiQuoteWhatsAppUrl(selectedProducts)}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2 rounded-full bg-[#22C55E] px-4 py-2 text-sm font-bold text-white shadow-lg shadow-emerald-500/30 transition hover:bg-emerald-500"
-              >
-                <MessageCircle className="h-4 w-4" />
-                Cotizar Lista por WhatsApp
-              </a>
             </div>
           </motion.div>
         )}
