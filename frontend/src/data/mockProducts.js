@@ -107,6 +107,23 @@ export const CATEGORIES = [
 
 export const UNIDADES = ["UNIDAD", "PAQUETE", "FRASCO", "CAJA"]
 
+export const UNIDADES_SUGERIDAS = [
+  "PIEZA",
+  "CAJA",
+  "UNIDAD",
+  "PAQUETE",
+  "SET",
+  "FRASCO",
+  "ROLLO",
+  "BIDÓN",
+  "PAR",
+  "ESTUCHE",
+  "EQUIPO",
+  "LITRO",
+  "KILO",
+  "METRO",
+]
+
 export const PROCEDENCIAS_SUGERIDAS = [
   "NACIONAL",
   "PERÚ",

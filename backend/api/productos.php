@@ -40,7 +40,7 @@ switch ($method) {
 function productSelectColumns(bool $includePrice): string
 {
     $price = $includePrice ? ', p.precio_referencial' : '';
-    return "p.id, p.nombre, p.descripcion, p.marca, p.procedencia, p.categoria_id, c.nombre AS categoria_nombre, p.estado{$price}";
+    return "p.id, p.nombre, p.descripcion, p.marca, p.procedencia, p.unidad, p.categoria_id, c.nombre AS categoria_nombre, p.estado{$price}";
 }
 
 function hydrateProduct(array $row): array
@@ -176,6 +176,9 @@ function validateProductPayload(array $input, ?array $current = null): array
         'procedencia'       => array_key_exists('procedencia', $input)
             ? textValue($input['procedencia'], 100)
             : textValue($current['procedencia'] ?? '', 100),
+        'unidad'            => array_key_exists('unidad', $input)
+            ? (textValue($input['unidad'], 50) ?: 'PIEZA')
+            : (textValue($current['unidad'] ?? '', 50) ?: 'PIEZA'),
         'precio_referencial' => $precio,
         'categoria_id'      => $categoriaId,
         'estado'            => $estado,
@@ -239,14 +242,15 @@ function handlePost(): void
 
     $db = db();
     $stmt = $db->prepare(
-        'INSERT INTO productos (nombre, descripcion, marca, procedencia, precio_referencial, categoria_id, estado)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO productos (nombre, descripcion, marca, procedencia, unidad, precio_referencial, categoria_id, estado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
         $payload['nombre'],
         $payload['descripcion'],
         $payload['marca'],
         $payload['procedencia'],
+        $payload['unidad'],
         $payload['precio_referencial'],
         $payload['categoria_id'],
         $payload['estado'],
@@ -292,7 +296,7 @@ function updateProducto(int $id, array $input): void
     $db = db();
 
     $current = $db->prepare(
-        'SELECT id, nombre, descripcion, marca, procedencia, precio_referencial, categoria_id, estado
+        'SELECT id, nombre, descripcion, marca, procedencia, unidad, precio_referencial, categoria_id, estado
            FROM productos
           WHERE id = ?'
     );
@@ -306,7 +310,7 @@ function updateProducto(int $id, array $input): void
 
     $stmt = $db->prepare(
         'UPDATE productos
-            SET nombre = ?, descripcion = ?, marca = ?, procedencia = ?, precio_referencial = ?, categoria_id = ?, estado = ?
+            SET nombre = ?, descripcion = ?, marca = ?, procedencia = ?, unidad = ?, precio_referencial = ?, categoria_id = ?, estado = ?
           WHERE id = ?'
     );
     $stmt->execute([
@@ -314,6 +318,7 @@ function updateProducto(int $id, array $input): void
         $payload['descripcion'],
         $payload['marca'],
         $payload['procedencia'],
+        $payload['unidad'],
         $payload['precio_referencial'],
         $payload['categoria_id'],
         $payload['estado'],

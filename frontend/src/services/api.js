@@ -95,6 +95,7 @@ export const normalizeProducto = (p) => ({
   descripcion: p.descripcion || "",
   marca: p.marca || "",
   procedencia: p.procedencia || "",
+  unidad: p.unidad || "PIEZA",
   precio_referencial: Number(p.precio_referencial || 0),
   categoria_id: Number(p.categoria_id),
   categoria_nombre: p.categoria_nombre || "",
@@ -108,6 +109,7 @@ const toProductoPayload = (producto) => ({
   descripcion: producto.descripcion || "",
   marca: producto.marca || "",
   procedencia: producto.procedencia || "",
+  unidad: producto.unidad || "PIEZA",
   precio_referencial: Number(producto.precio_referencial) || 0,
   categoria_id: Number(producto.categoria_id) || 0,
   estado: producto.estado === "inactivo" ? 0 : 1,
@@ -162,6 +164,46 @@ export const api = {
 
   deleteProducto: (id) =>
     request(`/productos.php?id=${id}`, { method: "DELETE" }),
+
+  me: () => request("/me.php"),
+
+  enviarContacto: (datos) =>
+    request("/contacto.php", {
+      method: "POST",
+      body: datos,
+      skipAuthRedirect: true,
+    }),
+
+  getPerfil: () => request("/perfil.php"),
+
+  updatePerfil: (datos) =>
+    request("/perfil.php", { method: "PUT", body: datos }),
+
+  getUsuarios: async () => {
+    const data = await request("/usuarios.php")
+    return data.usuarios || []
+  },
+
+  createUsuario: async (datos) => {
+    const data = await request("/usuarios.php", { method: "POST", body: datos })
+    return data.usuario
+  },
+
+  updateUsuario: async (id, datos) => {
+    const data = await request(`/usuarios.php?id=${id}`, {
+      method: "PUT",
+      body: datos,
+    })
+    return data.usuario
+  },
+
+  setUsuarioEstado: async (id, estado) => {
+    const data = await request(`/usuarios.php?id=${id}`, {
+      method: "PATCH",
+      body: { estado },
+    })
+    return data.usuario
+  },
 }
 
 export default api

@@ -57,6 +57,34 @@ export const setSession = (token, user, remember = false) => {
   store.setItem(ADMIN_USER_KEY, JSON.stringify(user))
   other.removeItem(ADMIN_TOKEN_KEY)
   other.removeItem(ADMIN_USER_KEY)
+  emitAuthChange()
+}
+
+const emitAuthChange = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("estab-auth-change"))
+  }
+}
+
+/**
+ * Actualiza el usuario guardado en el mismo almacenamiento donde vive el token.
+ * Se usa tras cambiar la contraseña o editar el perfil.
+ */
+export const setStoredUser = (patch) => {
+  const actual = getStoredUser() || {}
+  const actualizado = { ...actual, ...patch }
+  const raw = JSON.stringify(actualizado)
+  try {
+    if (localStorage.getItem(ADMIN_TOKEN_KEY)) {
+      localStorage.setItem(ADMIN_USER_KEY, raw)
+    } else {
+      sessionStorage.setItem(ADMIN_USER_KEY, raw)
+    }
+  } catch {
+    // Almacenamiento no disponible: se omite.
+  }
+  emitAuthChange()
+  return actualizado
 }
 
 export const logout = () => {
@@ -65,6 +93,7 @@ export const logout = () => {
     store.removeItem(ADMIN_USER_KEY)
     LEGACY_TOKEN_KEYS.forEach((key) => store.removeItem(key))
   })
+  emitAuthChange()
 }
 
 // Marca que la sesión expiró para poder avisar al usuario en la pantalla de login.
@@ -108,5 +137,14 @@ export const normalizeRole = (user) =>
 
 export const isAdminRole = (user) => normalizeRole(user) === "admin"
 
+export const isOsiRole = (user) => normalizeRole(user) === "osi"
+
 export const isCotizadorRole = (user) =>
   normalizeRole(user) === "cotizador" || normalizeRole(user) === "ventas"
+
+export const canAccessModule = (user, modulo) => {
+  const rol = normalizeRole(user)
+  if (rol === "admin" || rol === "osi") return true
+  const permisos = user?.permisos
+  return Array.isArray(permisos) && permisos.includes(modulo)
+}

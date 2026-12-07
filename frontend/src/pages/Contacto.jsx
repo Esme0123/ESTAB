@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { motion } from "framer-motion"
-import { Send, User, AtSign, Smartphone, MessageCircle } from "lucide-react"
-import { EMAIL_CONTACT } from "../data/mockProducts"
+import { Send, User, AtSign, Smartphone, MessageCircle, Loader2 } from "lucide-react"
+import { api } from "../services/api"
 import LocationMap from "../components/LocationMap"
 
 const container = {
@@ -16,28 +16,38 @@ const item = {
 
 function Contacto() {
   const [form, setForm] = useState({ nombre: "", correo: "", telefono: "", mensaje: "" })
-  const [enviado, setEnviado] = useState(false)
+  const [enviando, setEnviando] = useState(false)
+  const [resultado, setResultado] = useState(null)
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value })
+    if (resultado) setResultado(null)
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    const asunto = `Consulta desde la web - ${form.nombre}`
-    const cuerpo = [
-      `Nombre: ${form.nombre}`,
-      `Correo: ${form.correo}`,
-      `Teléfono: ${form.telefono}`,
-      "",
-      "Mensaje:",
-      form.mensaje,
-    ].join("\n")
-    window.location.href = `mailto:${EMAIL_CONTACT}?subject=${encodeURIComponent(
-      asunto
-    )}&body=${encodeURIComponent(cuerpo)}`
-    setEnviado(true)
-    setTimeout(() => setEnviado(false), 6000)
+    setResultado(null)
+    setEnviando(true)
+    try {
+      const data = await api.enviarContacto({
+        nombre: form.nombre.trim(),
+        correo: form.correo.trim(),
+        telefono: form.telefono.trim(),
+        mensaje: form.mensaje.trim(),
+      })
+      setResultado({
+        tipo: "exito",
+        texto: data.message || "Tu consulta fue enviada correctamente a Estab Group.",
+      })
+      setForm({ nombre: "", correo: "", telefono: "", mensaje: "" })
+    } catch (err) {
+      setResultado({
+        tipo: "error",
+        texto: err.message || "No se pudo enviar la consulta. Inténtalo nuevamente.",
+      })
+    } finally {
+      setEnviando(false)
+    }
   }
 
   const inputClass =
@@ -97,7 +107,7 @@ function Contacto() {
               Formulario de consulta
             </motion.h2>
             <motion.p variants={item} className="mt-1 text-sm text-slate-500">
-              Completa tus datos y presiona enviar para abrir tu cliente de correo.
+              Completa tus datos y envía tu consulta directamente a nuestro equipo.
             </motion.p>
 
             <form onSubmit={handleSubmit} className="mt-8 grid gap-5">
@@ -166,20 +176,29 @@ function Contacto() {
               <motion.div variants={item}>
                 <button
                   type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-brand-green px-6 py-3.5 font-bold text-white shadow-lg shadow-brand-green/30 transition hover:bg-brand-green-dark"
+                  disabled={enviando}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-brand-green px-6 py-3.5 font-bold text-white shadow-lg shadow-brand-green/30 transition hover:bg-brand-green-dark disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Send className="h-5 w-5" />
-                  Enviar consulta por correo
+                  {enviando ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Send className="h-5 w-5" />
+                  )}
+                  {enviando ? "Enviando..." : "Enviar consulta"}
                 </button>
 
-                {enviado && (
+                {resultado && (
                   <motion.p
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-brand-green/10 px-4 py-3 text-sm font-semibold text-brand-green-dark"
+                    className={`mt-4 flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${
+                      resultado.tipo === "exito"
+                        ? "bg-brand-green/10 text-brand-green-dark"
+                        : "bg-red-50 text-red-600"
+                    }`}
                   >
                     <MessageCircle className="h-4 w-4" />
-                    Abriendo tu cliente de correo con tu consulta...
+                    {resultado.texto}
                   </motion.p>
                 )}
               </motion.div>

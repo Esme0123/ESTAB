@@ -21,6 +21,12 @@ const SLIDES = [
     alt: "Quirófano y mobiliario clínico especializado en acero inoxidable",
     caption: "Quirófano y mobiliario clínico",
   },
+  {
+    src: "https://img.medicalexpo.es/images_me/photo-mg/115111-21711559.webp",
+    alt: "Cama hospitalaria clínica con equipamiento médico",
+    caption: "Equipamiento Hospitalario y Camas Clínicas",
+    fit: "contain",
+  },
 ]
 
 const slideVariants = {
@@ -67,7 +73,11 @@ function HeroCarousel() {
             <motion.img
               src={SLIDES[index].src}
               alt={SLIDES[index].alt}
-              className="h-full w-full object-cover"
+              className={`h-full w-full ${
+                SLIDES[index].fit === "contain"
+                  ? "bg-slate-100 object-contain p-6"
+                  : "object-cover"
+              }`}
               loading="lazy"
               animate={{ scale: [1, 1.06] }}
               transition={{ duration: 8, ease: "easeOut" }}

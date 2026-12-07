@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS usuarios (
   email VARCHAR(150) NOT NULL UNIQUE,
   password VARCHAR(255) NOT NULL,
   rol_id INT NOT NULL,
+  rol VARCHAR(30) NOT NULL DEFAULT 'ventas',
+  estado TINYINT(1) NOT NULL DEFAULT 1,
+  debe_cambiar_password TINYINT(1) NOT NULL DEFAULT 0,
+  permisos JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_usuarios_rol FOREIGN KEY (rol_id) REFERENCES roles(id)
 ) ENGINE=InnoDB;
 
@@ -40,6 +45,7 @@ CREATE TABLE IF NOT EXISTS productos (
   precio_referencial DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   marca VARCHAR(100) NULL,
   procedencia VARCHAR(100) NULL,
+  unidad VARCHAR(50) NULL DEFAULT 'PIEZA',
   categoria_id INT NOT NULL,
   estado TINYINT NOT NULL DEFAULT 1,
   CONSTRAINT fk_productos_categoria FOREIGN KEY (categoria_id) REFERENCES categorias(id)

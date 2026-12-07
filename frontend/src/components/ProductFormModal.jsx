@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { motion } from "framer-motion"
 import { Plus, X, Upload, Loader2, Check, ImageOff, Pencil } from "lucide-react"
-import { CATEGORIES, PROCEDENCIAS_SUGERIDAS } from "../data/mockProducts"
+import { CATEGORIES, PROCEDENCIAS_SUGERIDAS, UNIDADES_SUGERIDAS } from "../data/mockProducts"
 import { api, isUnauthorizedError } from "../services/api"
 
 const EMPTY_FORM = {
@@ -10,6 +10,7 @@ const EMPTY_FORM = {
   descripcion: "",
   marca: "",
   procedencia: "",
+  unidad: "PIEZA",
   precio_referencial: "",
   categoria_id: CATEGORIES[0].id,
   estado: "activo",
@@ -29,6 +30,7 @@ function ProductFormModal({ initial, onClose, onSave }) {
           descripcion: initial.descripcion,
           marca: initial.marca || "",
           procedencia: initial.procedencia || "",
+          unidad: initial.unidad || "PIEZA",
           precio_referencial: String(initial.precio_referencial ?? ""),
           categoria_id: initial.categoria_id,
           estado: initial.estado || "activo",
@@ -102,6 +104,7 @@ function ProductFormModal({ initial, onClose, onSave }) {
         descripcion: form.descripcion,
         marca: form.marca.trim(),
         procedencia: form.procedencia.trim(),
+        unidad: form.unidad.trim() || "PIEZA",
         precio_referencial: Number(form.precio_referencial) || 0,
         categoria_id: Number(form.categoria_id),
         estado: form.estado === "inactivo" ? 0 : 1,
@@ -220,6 +223,24 @@ function ProductFormModal({ initial, onClose, onSave }) {
               </datalist>
             </div>
           </div>
+
+          <label htmlFor="producto-unidad" className="mb-1 mt-4 block text-sm font-semibold text-navy">
+            Unidad
+          </label>
+          <input
+            id="producto-unidad"
+            list="unidades-sugeridas"
+            value={form.unidad}
+            onChange={(e) => setForm({ ...form, unidad: e.target.value })}
+            placeholder="Ej: PIEZA, CAJA, PAR"
+            maxLength={50}
+            className={inputClass}
+          />
+          <datalist id="unidades-sugeridas">
+            {UNIDADES_SUGERIDAS.map((unidad) => (
+              <option key={unidad} value={unidad} />
+            ))}
+          </datalist>
 
           <label className="mb-1 mt-4 block text-sm font-semibold text-navy">
             Precio Referencial Interno (Bs)

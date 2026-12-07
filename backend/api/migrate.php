@@ -23,6 +23,11 @@ $tables = [
         email VARCHAR(150) NOT NULL UNIQUE,
         password VARCHAR(255) NOT NULL,
         rol_id INT NOT NULL,
+        rol VARCHAR(30) NOT NULL DEFAULT \'ventas\',
+        estado TINYINT(1) NOT NULL DEFAULT 1,
+        debe_cambiar_password TINYINT(1) NOT NULL DEFAULT 0,
+        permisos JSON NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         CONSTRAINT fk_usuarios_rol FOREIGN KEY (rol_id) REFERENCES roles(id)
     ) ENGINE=InnoDB',
 
@@ -40,6 +45,7 @@ $tables = [
         precio_referencial DECIMAL(10,2) NOT NULL DEFAULT 0.00,
         marca VARCHAR(100) NULL,
         procedencia VARCHAR(100) NULL,
+        unidad VARCHAR(50) NULL DEFAULT \'PIEZA\',
         categoria_id INT NOT NULL,
         estado TINYINT NOT NULL DEFAULT 1,
         CONSTRAINT fk_productos_categoria FOREIGN KEY (categoria_id) REFERENCES categorias(id)
@@ -87,6 +93,36 @@ $columnaNueva(
     'ALTER TABLE productos ADD COLUMN procedencia VARCHAR(100) NULL AFTER marca'
 );
 $columnaNueva(
+    'productos',
+    'unidad',
+    "ALTER TABLE productos ADD COLUMN unidad VARCHAR(50) NULL DEFAULT 'PIEZA' AFTER procedencia"
+);
+$columnaNueva(
+    'usuarios',
+    'rol',
+    "ALTER TABLE usuarios ADD COLUMN rol VARCHAR(30) NOT NULL DEFAULT 'ventas' AFTER rol_id"
+);
+$columnaNueva(
+    'usuarios',
+    'estado',
+    'ALTER TABLE usuarios ADD COLUMN estado TINYINT(1) NOT NULL DEFAULT 1 AFTER rol'
+);
+$columnaNueva(
+    'usuarios',
+    'debe_cambiar_password',
+    'ALTER TABLE usuarios ADD COLUMN debe_cambiar_password TINYINT(1) NOT NULL DEFAULT 0 AFTER estado'
+);
+$columnaNueva(
+    'usuarios',
+    'permisos',
+    'ALTER TABLE usuarios ADD COLUMN permisos JSON NULL AFTER debe_cambiar_password'
+);
+$columnaNueva(
+    'usuarios',
+    'created_at',
+    'ALTER TABLE usuarios ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER permisos'
+);
+$columnaNueva(
     'categorias',
     'descripcion',
     'ALTER TABLE categorias ADD COLUMN descripcion VARCHAR(200) NULL AFTER nombre'
@@ -101,6 +137,25 @@ $columnaNueva(
     'imagen',
     'ALTER TABLE categorias ADD COLUMN imagen VARCHAR(500) NULL AFTER icono'
 );
+
+// ---------- Unidad: migra el valor desde la descripción ("Unidad: CAJA") ----------
+$unidadUpdate = $db->prepare('UPDATE productos SET unidad = ? WHERE id = ?');
+foreach ($db->query('SELECT id, descripcion, unidad FROM productos') as $prod) {
+    $unidadActual = strtoupper(trim((string) ($prod['unidad'] ?? '')));
+    $descripcion = (string) ($prod['descripcion'] ?? '');
+    $extraida = null;
+
+    if (preg_match('/Unidad\s*:\s*([^\r\n;,.<]+)/iu', $descripcion, $m)) {
+        $extraida = strtoupper(trim($m[1]));
+        $extraida = mb_substr($extraida, 0, 50);
+    }
+
+    if ($extraida !== null && $extraida !== '' && ($unidadActual === '' || $unidadActual === 'PIEZA')) {
+        $unidadUpdate->execute([$extraida, $prod['id']]);
+    } elseif ($unidadActual === '') {
+        $unidadUpdate->execute(['PIEZA', $prod['id']]);
+    }
+}
 
 // Sincroniza la tabla producto_imagenes con el esquema esperado por la API.
 $columnaNueva(
@@ -277,11 +332,29 @@ $maxCat = (int) $db->query('SELECT COALESCE(MAX(id), 8) FROM categorias')->fetch
 $db->exec('ALTER TABLE categorias AUTO_INCREMENT = ' . ($maxCat + 1));
 
 // ---------- Usuarios iniciales (upsert: inserta o actualiza ambos) ----------
-// Garantiza que tanto Admin como Ventas existan siempre con hashing BCRYPT consistente.
+// Garantiza que Admin, Ventas y OSI existan siempre con hashing BCRYPT consistente.
+$ensureRole = static function (string $nombre) use ($db): int {
+    $stmt = $db->prepare('SELECT id FROM roles WHERE LOWER(nombre) = LOWER(?) LIMIT 1');
+    $stmt->execute([$nombre]);
+    $id = $stmt->fetchColumn();
+    if ($id !== false) {
+        return (int) $id;
+    }
+    $db->prepare('INSERT INTO roles (nombre) VALUES (?)')->execute([$nombre]);
+    return (int) $db->lastInsertId();
+};
+
 $roleIds = [];
-foreach ($db->query('SELECT id, nombre FROM roles') as $role) {
-    $roleIds[$role['nombre']] = (int) $role['id'];
+foreach (['Admin', 'Ventas', 'OSI'] as $nombreRol) {
+    $roleIds[$nombreRol] = $ensureRole($nombreRol);
 }
+
+// Sincroniza la columna textual 'rol' con la tabla roles (admin, ventas, osi).
+$db->exec(
+    'UPDATE usuarios u
+       JOIN roles r ON r.id = u.rol_id
+        SET u.rol = LOWER(r.nombre)'
+);
 
 $seedUsers = [
     ['nombre' => 'Administrador', 'email' => 'admin@estabgroup.com', 'rol' => 'Admin'],
@@ -289,26 +362,44 @@ $seedUsers = [
 ];
 
 $upsert = $db->prepare(
-    'INSERT INTO usuarios (nombre, email, password, rol_id)
-     VALUES (?, ?, ?, ?)
+    'INSERT INTO usuarios (nombre, email, password, rol_id, rol, estado)
+     VALUES (?, ?, ?, ?, ?, 1)
      ON DUPLICATE KEY UPDATE
        nombre = VALUES(nombre),
        password = VALUES(password),
-       rol_id = VALUES(rol_id)'
+       rol_id = VALUES(rol_id),
+       rol = VALUES(rol)'
 );
 
 foreach ($seedUsers as $u) {
-    if (!isset($roleIds[$u['rol']])) {
-        $stmt = $db->prepare('INSERT INTO roles (nombre) VALUES (?)');
-        $stmt->execute([$u['rol']]);
-        $roleIds[$u['rol']] = (int) $db->lastInsertId();
-    }
-
     $upsert->execute([
         $u['nombre'],
         $u['email'],
         password_hash('password', PASSWORD_BCRYPT),
         $roleIds[$u['rol']],
+        strtolower($u['rol']),
+    ]);
+}
+
+// Usuario OSI por defecto (sólo si todavía no existe ninguno con rol 'osi').
+$osiCount = (int) $db->query("SELECT COUNT(*) FROM usuarios WHERE rol = 'osi'")->fetchColumn();
+if ($osiCount === 0) {
+    $db->prepare(
+        'INSERT INTO usuarios
+            (nombre, email, password, rol_id, rol, estado, debe_cambiar_password, permisos)
+         VALUES (?, ?, ?, ?, ?, 1, 0, ?)
+         ON DUPLICATE KEY UPDATE
+            rol_id = VALUES(rol_id),
+            rol = VALUES(rol),
+            estado = 1,
+            debe_cambiar_password = 0'
+    )->execute([
+        'Oficial de Seguridad de la Información',
+        'osi@estab.com.bo',
+        password_hash('OsiEstab2026*', PASSWORD_BCRYPT),
+        $roleIds['OSI'],
+        'osi',
+        json_encode(['catalogo', 'cotizador', 'precios', 'usuarios'], JSON_UNESCAPED_UNICODE),
     ]);
 }
 

@@ -8,8 +8,11 @@ import Home from "./pages/Home"
 import Nosotros from "./pages/Nosotros"
 import CatalogPage from "./pages/CatalogPage"
 import Contacto from "./pages/Contacto"
+import UsuariosPage from "./pages/UsuariosPage"
+import ChangePasswordModal from "./components/ChangePasswordModal"
 import { buildGeneralWhatsAppUrl } from "./data/mockProducts"
 import { api, API_BASE_URL } from "./services/api"
+import { isAuthenticated, getStoredUser, setStoredUser } from "./lib/auth"
 
 const WA_FAB_URL = buildGeneralWhatsAppUrl()
 
@@ -38,6 +41,44 @@ function PublicLayout() {
 function App() {
   const [products, setProducts] = useState([])
   const [loadError, setLoadError] = useState("")
+  const [mustChangePassword, setMustChangePassword] = useState(
+    () => getStoredUser()?.debe_cambiar_password === true
+  )
+
+  useEffect(() => {
+    const syncAuth = () => {
+      const stored = getStoredUser()
+      setMustChangePassword(stored?.debe_cambiar_password === true)
+    }
+    window.addEventListener("estab-auth-change", syncAuth)
+    window.addEventListener("storage", syncAuth)
+    return () => {
+      window.removeEventListener("estab-auth-change", syncAuth)
+      window.removeEventListener("storage", syncAuth)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated()) return
+    let activo = true
+    api
+      .me()
+      .then((user) => {
+        if (!activo) return
+        setStoredUser({
+          nombre: user.nombre,
+          email: user.email,
+          rol: user.rol,
+          permisos: user.permisos,
+          debe_cambiar_password: user.debe_cambiar_password,
+        })
+        setMustChangePassword(user.debe_cambiar_password === true)
+      })
+      .catch(() => {})
+    return () => {
+      activo = false
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -75,6 +116,7 @@ function App() {
             }
           />
           <Route path="/contactenos" element={<Contacto />} />
+          <Route path="/usuarios" element={<UsuariosPage />} />
         </Route>
 
         <Route path="/login" element={<Login />} />
@@ -82,6 +124,10 @@ function App() {
         <Route path="/admin/login" element={<Navigate to="/login" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+
+      {mustChangePassword && (
+        <ChangePasswordModal onComplete={() => setMustChangePassword(false)} />
+      )}
     </BrowserRouter>
   )
 }

@@ -14,9 +14,12 @@ import {
   MessageCircle,
   LogOut,
   Calculator,
+  UserCircle,
+  ShieldCheck,
 } from "lucide-react"
 import { CATEGORIES, buildGeneralWhatsAppUrl } from "../data/mockProducts"
-import { isAuthenticated, logout, getStoredUser, isAdminRole } from "../lib/auth"
+import { isAuthenticated, logout, getStoredUser, isAdminRole, isOsiRole } from "../lib/auth"
+import PerfilModal from "./PerfilModal"
 
 const CATEGORY_ICONS = {
   1: Stethoscope,
@@ -59,12 +62,15 @@ function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const [perfilOpen, setPerfilOpen] = useState(false)
   const dropdownRef = useRef(null)
   const closeTimer = useRef(null)
   const navigate = useNavigate()
   const autenticado = isAuthenticated()
   const user = getStoredUser()
   const esAdmin = isAdminRole(user)
+  const esOsi = isOsiRole(user)
+  const puedeGestionarUsuarios = esAdmin || esOsi
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12)
@@ -210,6 +216,10 @@ function Navbar() {
           {NAV_TAIL.map(({ label, to }) => (
             <NavItem key={to} to={to} label={label} />
           ))}
+
+          {puedeGestionarUsuarios && (
+            <NavItem to="/usuarios" label="Usuarios" />
+          )}
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
@@ -243,11 +253,34 @@ function Navbar() {
                 className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold sm:flex ${
                   esAdmin
                     ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400 shadow-[0_0_14px_rgba(16,185,129,0.35)]"
-                    : "border-amber-400/40 bg-amber-400/15 text-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.35)]"
+                    : esOsi
+                      ? "border-sky-400/40 bg-sky-400/15 text-sky-300 shadow-[0_0_14px_rgba(56,189,248,0.35)]"
+                      : "border-amber-400/40 bg-amber-400/15 text-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.35)]"
                 }`}
               >
-                {esAdmin ? "🛡️ Admin" : "💼 Cotizador"}
+                {esAdmin ? "🛡️ Admin" : esOsi ? "🔐 OSI" : "💼 Cotizador"}
               </span>
+
+              {esOsi && (
+                <Link
+                  to="/usuarios"
+                  onClick={goTo}
+                  title="Gestión de usuarios y seguridad"
+                  className="hidden items-center gap-2 rounded-full border border-sky-400/40 bg-sky-400/10 px-4 py-2 text-sm font-bold text-sky-300 transition hover:bg-sky-400 hover:text-white md:flex"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  Seguridad
+                </Link>
+              )}
+
+              <button
+                onClick={() => setPerfilOpen(true)}
+                title="Mi perfil"
+                aria-label="Mi perfil"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-white/60 transition hover:border-brand-green hover:bg-brand-green/20 hover:text-white"
+              >
+                <UserCircle className="h-4 w-4" />
+              </button>
 
               <span className="hidden max-w-[140px] truncate text-xs font-medium text-white/60 xl:block">
                 {user.nombre || user.email}
@@ -321,6 +354,20 @@ function Navbar() {
                 Catálogo
               </NavLink>
 
+              {puedeGestionarUsuarios && (
+                <NavLink
+                  to="/usuarios"
+                  onClick={goTo}
+                  className={({ isActive }) =>
+                    `rounded-lg px-3 py-2 text-sm font-semibold ${
+                      isActive ? "bg-white/10 text-brand-green" : "text-slate-100 hover:bg-white/10 hover:text-brand-green"
+                    }`
+                  }
+                >
+                  Usuarios y Seguridad
+                </NavLink>
+              )}
+
               <div className="mt-2 grid gap-1 rounded-xl bg-white/5 p-2">
                 {CATEGORIES.map((cat) => (
                   <Link
@@ -345,10 +392,12 @@ function Navbar() {
                       className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
                         esAdmin
                           ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
-                          : "border-amber-400/40 bg-amber-400/15 text-amber-300"
+                          : esOsi
+                            ? "border-sky-400/40 bg-sky-400/15 text-sky-300"
+                            : "border-amber-400/40 bg-amber-400/15 text-amber-300"
                       }`}
                     >
-                      {esAdmin ? "🛡️ Admin" : "💼 Cotizador"}
+                      {esAdmin ? "🛡️ Admin" : esOsi ? "🔐 OSI" : "💼 Cotizador"}
                     </span>
                   </div>
                   <Link
@@ -359,6 +408,16 @@ function Navbar() {
                     <Calculator className="h-4 w-4" />
                     Modo Cotizador
                   </Link>
+                  <button
+                    onClick={() => {
+                      setPerfilOpen(true)
+                      goTo()
+                    }}
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-full border border-brand-green/50 px-4 py-2 text-sm font-bold text-brand-green transition hover:bg-brand-green/20"
+                  >
+                    <UserCircle className="h-4 w-4" />
+                    Mi Perfil
+                  </button>
                   <button
                     onClick={handleLogout}
                     className="mt-2 flex w-full items-center justify-center gap-2 rounded-full border border-pulse/50 px-4 py-2 text-sm font-bold text-pulse transition hover:bg-pulse/20"
@@ -379,6 +438,12 @@ function Navbar() {
               )}
             </nav>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {perfilOpen && user && (
+          <PerfilModal onClose={() => setPerfilOpen(false)} />
         )}
       </AnimatePresence>
     </header>

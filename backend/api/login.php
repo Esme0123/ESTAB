@@ -21,7 +21,9 @@ if ($email === '' || $password === '') {
 }
 
 $stmt = db()->prepare(
-    'SELECT u.id, u.nombre, u.email, u.password, r.nombre AS rol
+    'SELECT u.id, u.nombre, u.email, u.password,
+            COALESCE(NULLIF(u.rol, \'\'), LOWER(r.nombre)) AS rol,
+            u.estado, u.debe_cambiar_password, u.permisos
        FROM usuarios u
        JOIN roles r ON r.id = u.rol_id
       WHERE u.email = ?'
@@ -33,6 +35,14 @@ if (!$user || !password_verify($password, $user['password'])) {
     jsonResponse(['error' => 'Credenciales incorrectas. Verifica e inténtalo de nuevo.'], 401);
 }
 
+if ((int) ($user['estado'] ?? 1) !== 1) {
+    jsonResponse(['error' => 'Usuario dado de baja o inactivo'], 403);
+}
+
+$user['rol'] = strtolower((string) $user['rol']);
+$permisos = parsePermisos($user['permisos'] ?? null);
+$debeCambiarPassword = (int) ($user['debe_cambiar_password'] ?? 0) === 1;
+
 // Sesión PHP: permite seguir autenticado aunque el token caduque.
 if (session_status() === PHP_SESSION_NONE) {
     session_start([
@@ -42,11 +52,13 @@ if (session_status() === PHP_SESSION_NONE) {
         'use_only_cookies' => 1,
     ]);
 }
-loginPhpSession($user);
+loginPhpSession(array_merge($user, ['permisos' => $permisos]));
 
 jsonResponse([
-    'token'  => generateToken((int) $user['id']),
-    'nombre' => $user['nombre'],
-    'email'  => $user['email'],
-    'rol'    => $user['rol'],
+    'token'                 => generateToken((int) $user['id']),
+    'nombre'                => $user['nombre'],
+    'email'                 => $user['email'],
+    'rol'                   => $user['rol'],
+    'permisos'              => $permisos,
+    'debe_cambiar_password' => $debeCambiarPassword,
 ]);

@@ -15,7 +15,12 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import * as XLSX from "xlsx-js-style"
 import { numeroALetras } from "../utils/numberToLiteral"
-import { CATEGORIES, UNIDADES, WHATSAPP_NUMBER, EMAIL_CONTACT } from "../data/mockProducts"
+import {
+  CATEGORIES,
+  UNIDADES_SUGERIDAS,
+  WHATSAPP_NUMBER,
+  EMAIL_CONTACT,
+} from "../data/mockProducts"
 
 const EMPRESA_NOMBRE = "ESTAB GROUP S.R.L."
 const EMPRESA_NIT = "1029129025"
@@ -128,7 +133,7 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
       categoria: nombreCategoria(p),
       especificaciones: [...(p.especificaciones || [])],
       cantidad: 1,
-      unidad: "UNIDAD",
+      unidad: p.unidad || "UNIDAD",
       marca: p.marca || "ESTAB",
       procedencia: p.procedencia || "NACIONAL",
       precioUnitario: round2(p.precio_referencial),
@@ -978,7 +983,10 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
                             className="w-32 rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold text-navy outline-none transition focus:border-brand-green focus:bg-white focus:ring-2 focus:ring-brand-green/20"
                             aria-label={`Unidad de ${it.nombre}`}
                           >
-                            {UNIDADES.map((u) => (
+                            {it.unidad && !UNIDADES_SUGERIDAS.includes(it.unidad) && (
+                              <option value={it.unidad}>{it.unidad}</option>
+                            )}
+                            {UNIDADES_SUGERIDAS.map((u) => (
                               <option key={u} value={u}>
                                 {u}
                               </option>

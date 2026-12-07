@@ -269,7 +269,53 @@ function destroyPhpSession(): void
 }
 
 /**
+ * Normaliza el JSON de permisos a un arreglo de módulos.
+ */
+function parsePermisos($raw): array
+{
+    if (is_array($raw)) {
+        return array_values(array_filter(array_map('strval', $raw), static fn ($v) => $v !== ''));
+    }
+    if (!is_string($raw) || trim($raw) === '') {
+        return [];
+    }
+
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        return [];
+    }
+
+    return array_values(array_filter(array_map('strval', $decoded), static fn ($v) => $v !== ''));
+}
+
+/**
+ * Valida la fortaleza de una contraseña.
+ * Devuelve null si es segura o un mensaje de error.
+ */
+function validarPasswordSegura(string $password): ?string
+{
+    if (strlen($password) < 8) {
+        return 'La contraseña debe tener al menos 8 caracteres.';
+    }
+    if (!preg_match('/[A-Z]/', $password)) {
+        return 'La contraseña debe incluir al menos una letra mayúscula.';
+    }
+    if (!preg_match('/[a-z]/', $password)) {
+        return 'La contraseña debe incluir al menos una letra minúscula.';
+    }
+    if (!preg_match('/[0-9]/', $password)) {
+        return 'La contraseña debe incluir al menos un número.';
+    }
+    if (!preg_match('/[^A-Za-z0-9]/', $password)) {
+        return 'La contraseña debe incluir al menos un símbolo.';
+    }
+
+    return null;
+}
+
+/**
  * Busca el usuario en la base de datos a partir de su id.
+ * Los usuarios dados de baja (estado = 0) no se consideran autenticados.
  */
 function fetchUserById(int $userId): ?array
 {
@@ -278,7 +324,9 @@ function fetchUserById(int $userId): ?array
     }
 
     $stmt = db()->prepare(
-        'SELECT u.id, u.nombre, u.email, r.nombre AS rol
+        'SELECT u.id, u.nombre, u.email,
+                COALESCE(NULLIF(u.rol, \'\'), LOWER(r.nombre)) AS rol,
+                u.estado, u.debe_cambiar_password, u.permisos
            FROM usuarios u
            JOIN roles r ON r.id = u.rol_id
           WHERE u.id = ?'
@@ -286,7 +334,18 @@ function fetchUserById(int $userId): ?array
     $stmt->execute([$userId]);
     $user = $stmt->fetch();
 
-    return $user ?: null;
+    if (!$user) {
+        return null;
+    }
+    if ((int) ($user['estado'] ?? 1) !== 1) {
+        return null;
+    }
+
+    $user['rol'] = strtolower((string) $user['rol']);
+    $user['debe_cambiar_password'] = (int) ($user['debe_cambiar_password'] ?? 0) === 1;
+    $user['permisos'] = parsePermisos($user['permisos'] ?? null);
+
+    return $user;
 }
 
 /**
@@ -351,16 +410,28 @@ function authUser(): ?array
     return sessionUser();
 }
 
-function requireAdmin(): array
+function requireRoles(array $roles): array
 {
     $user = authUser();
     if (!$user) {
         jsonResponse(['error' => 'Sesión no válida o expirada. Inicia sesión nuevamente.'], 401);
     }
-    if ($user['rol'] !== 'Admin') {
+    $rol = strtolower((string) ($user['rol'] ?? ''));
+    $rolesNormalizados = array_map('strtolower', $roles);
+    if (!in_array($rol, $rolesNormalizados, true)) {
         jsonResponse(['error' => 'No autorizado para esta acción'], 403);
     }
     return $user;
+}
+
+function requireAdmin(): array
+{
+    return requireRoles(['admin']);
+}
+
+function requireOsiOrAdmin(): array
+{
+    return requireRoles(['osi', 'admin']);
 }
 
 function requireStaff(): array

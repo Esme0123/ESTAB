@@ -155,6 +155,7 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
         p.descripcion.toLowerCase().includes(q) ||
         (p.marca || "").toLowerCase().includes(q) ||
         (p.procedencia || "").toLowerCase().includes(q) ||
+        (p.unidad || "").toLowerCase().includes(q) ||
         (cat && cat.nombre.toLowerCase().includes(q))
       return matchesCategory && matchesPrice && matchesSearch
     })
@@ -227,6 +228,7 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
         descripcion: p.descripcion,
         marca: p.marca,
         procedencia: p.procedencia,
+        unidad: p.unidad,
         precio_referencial: p.precio_referencial,
         categoria_id: p.categoria_id,
         estado: nuevoEstado,
@@ -472,7 +474,7 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
                         {product.descripcion}
                       </p>
 
-                      {(product.marca || product.procedencia) && (
+                      {(product.marca || product.procedencia || product.unidad) && (
                         <div className="mt-3 flex flex-wrap gap-1.5">
                           {product.marca && (
                             <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 ring-1 ring-slate-200">
@@ -482,6 +484,11 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
                           {product.procedencia && (
                             <span className="rounded-md bg-brand-green/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-brand-green-dark ring-1 ring-brand-green/20">
                               Proc: {product.procedencia}
+                            </span>
+                          )}
+                          {product.unidad && (
+                            <span className="rounded-md bg-sky-50 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-sky-700 ring-1 ring-sky-200">
+                              Unidad: {product.unidad}
                             </span>
                           )}
                         </div>

@@ -214,10 +214,10 @@ function ProductDetailModal({
                 </p>
               </div>
 
-              {(product.marca || product.procedencia) && (
+              {(product.marca || product.procedencia || product.unidad) && (
                 <div className="rounded-2xl border border-slate-700/60 bg-[#1A1C38]/80 p-4 shadow-md">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#EAB308]">
-                    Marca y Procedencia
+                    Marca, Procedencia y Unidad
                   </h4>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {product.marca && (
@@ -228,6 +228,11 @@ function ProductDetailModal({
                     {product.procedencia && (
                       <span className="rounded-full bg-[#3BB54A]/20 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-[#86efac] ring-1 ring-[#3BB54A]/40">
                         Procedencia: {product.procedencia}
+                      </span>
+                    )}
+                    {product.unidad && (
+                      <span className="rounded-full bg-sky-400/20 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-sky-200 ring-1 ring-sky-400/40">
+                        Unidad: {product.unidad}
                       </span>
                     )}
                   </div>
