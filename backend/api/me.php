@@ -19,7 +19,8 @@ jsonResponse([
     'id'                    => (int) $user['id'],
     'nombre'                => $user['nombre'],
     'email'                 => $user['email'],
-    'rol'                   => $user['rol'],
-    'permisos'              => $user['permisos'] ?? [],
+    'rol'                   => strtolower((string) $user['rol']),
+    'estado'                => (int) ($user['estado'] ?? 1),
+    'permisos'              => parsePermisos($user['permisos'] ?? null),
     'debe_cambiar_password' => (bool) ($user['debe_cambiar_password'] ?? false),
 ]);

@@ -60,7 +60,7 @@ function normalizarRol($valor, string $defecto = 'ventas'): string
 function normalizarPermisos($valor): array
 {
     if (!is_array($valor)) {
-        return [];
+        $valor = parsePermisos($valor);
     }
     $limpios = [];
     foreach ($valor as $modulo) {

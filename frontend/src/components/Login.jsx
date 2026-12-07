@@ -54,7 +54,8 @@ function Login() {
           nombre: data.nombre,
           email: data.email,
           rol: data.rol,
-          permisos: data.permisos || [],
+          estado: data.estado,
+          permisos: Array.isArray(data.permisos) ? data.permisos : [],
           debe_cambiar_password: data.debe_cambiar_password === true,
         },
         remember

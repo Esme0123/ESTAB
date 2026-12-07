@@ -191,7 +191,8 @@ function validateProductPayload(array $input, ?array $current = null): array
 
 function handleGet(?array $user): void
 {
-    $includePrice = $user !== null;
+    // El precio referencial es interno: nunca se expone a visitantes ni a OSI.
+    $includePrice = $user !== null && strtolower((string) ($user['rol'] ?? '')) !== 'osi';
     $db = db();
     $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 

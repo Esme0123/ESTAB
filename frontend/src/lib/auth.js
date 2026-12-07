@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react"
+
 export const ADMIN_TOKEN_KEY = "estab_admin_token"
 export const ADMIN_USER_KEY = "estab_admin_user"
 export const REMEMBER_CREDENTIALS_KEY = "estab_remember_credentials"
@@ -142,9 +144,52 @@ export const isOsiRole = (user) => normalizeRole(user) === "osi"
 export const isCotizadorRole = (user) =>
   normalizeRole(user) === "cotizador" || normalizeRole(user) === "ventas"
 
-export const canAccessModule = (user, modulo) => {
+/**
+ * Permisos efectivos del usuario.
+ * - OSI nunca accede a catálogo, cotizador ni precios.
+ * - Admin conserva acceso amplio salvo que OSI le haya definido permisos.
+ * - Ventas y demás roles dependen estrictamente de user.permisos.
+ */
+export const hasPermission = (user, modulo) => {
+  if (!user) return false
+
   const rol = normalizeRole(user)
-  if (rol === "admin" || rol === "osi") return true
-  const permisos = user?.permisos
+  const modulosSeguridad = ["usuarios", "seguridad", "perfil"]
+
+  if (rol === "osi") {
+    return modulosSeguridad.includes(modulo)
+  }
+
+  if (modulo === "perfil") return true
+
+  const permisos = user.permisos
+
+  if (rol === "admin") {
+    if (!Array.isArray(permisos) || permisos.length === 0) return true
+    return permisos.includes(modulo)
+  }
+
   return Array.isArray(permisos) && permisos.includes(modulo)
+}
+
+export const canAccessModule = hasPermission
+
+/**
+ * Devuelve el usuario guardado y se vuelve a renderizar cuando cambia la
+ * sesión (login, edición de permisos, refresco desde /me.php).
+ */
+export const useStoredUser = () => {
+  const [user, setUser] = useState(() => getStoredUser())
+
+  useEffect(() => {
+    const sync = () => setUser(getStoredUser())
+    window.addEventListener("estab-auth-change", sync)
+    window.addEventListener("storage", sync)
+    return () => {
+      window.removeEventListener("estab-auth-change", sync)
+      window.removeEventListener("storage", sync)
+    }
+  }, [])
+
+  return user
 }

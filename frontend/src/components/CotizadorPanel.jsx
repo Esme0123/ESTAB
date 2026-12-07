@@ -12,6 +12,7 @@ import {
   PackagePlus,
   Settings2,
   Save,
+  RotateCcw,
 } from "lucide-react"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
@@ -24,7 +25,7 @@ import {
   EMAIL_CONTACT,
 } from "../data/mockProducts"
 import { api } from "../services/api"
-import { getStoredUser, isAdminRole } from "../lib/auth"
+import { hasPermission, useStoredUser } from "../lib/auth"
 
 const EMPRESA_NOMBRE = "ESTAB GROUP S.R.L."
 const EMPRESA_NIT = "1029129025"
@@ -138,12 +139,11 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
   const [correlativo] = useState(generarCorrelativo)
   const [exportando, setExportando] = useState(null)
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
+  const [terminosGenerales, setTerminosGenerales] = useState(TERMINOS_DEFAULT)
   const [terminosTexto, setTerminosTexto] = useState(TERMINOS_DEFAULT)
   const [terminosOpen, setTerminosOpen] = useState(false)
-  const [terminosGuardando, setTerminosGuardando] = useState(false)
-  const [terminosError, setTerminosError] = useState("")
   const telefonoRef = useRef(null)
-  const esAdmin = isAdminRole(getStoredUser())
+  const user = useStoredUser()
 
   useEffect(() => {
     let activo = true
@@ -153,6 +153,7 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
         if (!activo) return
         const terminos = data?.terminos_cotizacion
         if (typeof terminos === "string" && terminos.trim()) {
+          setTerminosGenerales(terminos)
           setTerminosTexto(terminos)
         }
       })
@@ -189,6 +190,8 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
   const totalLiteral = useMemo(() => numeroALetras(total), [total])
   const sonLiteral = `SON: ${totalLiteral}`
 
+  if (!hasPermission(user, "cotizador")) return null
+
   const updateItem = (key, patch) =>
     setItems((prev) =>
       prev.map((it) => (it.key === key ? { ...it, ...patch } : it))
@@ -197,23 +200,7 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
   const removeItem = (key) =>
     setItems((prev) => prev.filter((it) => it.key !== key))
 
-  async function guardarTerminos() {
-    setTerminosGuardando(true)
-    setTerminosError("")
-    try {
-      const data = await api.updateConfiguracion({
-        terminos_cotizacion: terminosTexto,
-      })
-      if (typeof data?.terminos_cotizacion === "string") {
-        setTerminosTexto(data.terminos_cotizacion)
-      }
-      setTerminosOpen(false)
-    } catch (err) {
-      setTerminosError(err?.message || "No se pudieron guardar los términos.")
-    } finally {
-      setTerminosGuardando(false)
-    }
-  }
+  const restaurarTerminos = () => setTerminosTexto(terminosGenerales)
 
   const inputClass =
     "w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-navy outline-none transition focus:border-brand-green focus:bg-white focus:ring-2 focus:ring-brand-green/20"
@@ -945,20 +932,15 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {esAdmin && (
-                <button
-                  onClick={() => {
-                    setTerminosError("")
-                    setTerminosOpen(true)
-                  }}
-                  aria-label="Editar términos de cotización"
-                  title="Términos de Cotización"
-                  className="flex cursor-pointer items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-[#EAB308] hover:text-[#1A1C38]"
-                >
-                  <Settings2 className="h-4 w-4" />
-                  <span className="hidden sm:inline">Términos</span>
-                </button>
-              )}
+              <button
+                onClick={() => setTerminosOpen(true)}
+                aria-label="Editar términos de esta cotización"
+                title="Términos de esta cotización"
+                className="flex cursor-pointer items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-[#EAB308] hover:text-[#1A1C38]"
+              >
+                <Settings2 className="h-4 w-4" />
+                <span className="hidden sm:inline">Términos</span>
+              </button>
               <button
                 onClick={onClose}
                 aria-label="Cerrar cotizador"
@@ -1339,7 +1321,7 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => !terminosGuardando && setTerminosOpen(false)}
+              onClick={() => setTerminosOpen(false)}
             >
               <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 12 }}
@@ -1349,20 +1331,21 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
                 className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl"
                 role="dialog"
                 aria-modal="true"
-                aria-label="Términos de Cotización"
+                aria-label="Términos de esta cotización"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <h3 className="text-base font-extrabold text-navy">
-                      Términos de Cotización
+                      Términos de esta cotización
                     </h3>
                     <p className="mt-1 text-xs text-slate-500">
-                      Este texto se imprime en el PDF y el Excel de todas las
-                      cotizaciones. Escribe un término por línea.
+                      Estos cambios solo se aplican a esta cotización. La
+                      plantilla general se administra en Configuración →
+                      Términos.
                     </p>
                   </div>
                   <button
-                    onClick={() => !terminosGuardando && setTerminosOpen(false)}
+                    onClick={() => setTerminosOpen(false)}
                     aria-label="Cerrar términos"
                     className="cursor-pointer rounded-full bg-slate-100 p-2 text-slate-500 transition hover:bg-slate-200"
                   >
@@ -1376,30 +1359,26 @@ function CotizadorPanel({ items: productosIniciales = [], onClose, modo = "inter
                   className="mt-4 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-relaxed text-navy outline-none transition focus:border-brand-green focus:bg-white focus:ring-2 focus:ring-brand-green/20"
                   placeholder="• Escribe aquí los términos de la cotización..."
                 />
-                {terminosError && (
-                  <p className="mt-2 text-xs font-semibold text-red-500">
-                    {terminosError}
-                  </p>
-                )}
-                <div className="mt-5 flex justify-end gap-2">
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                  <button
+                    onClick={restaurarTerminos}
+                    className="mr-auto flex cursor-pointer items-center gap-2 rounded-full bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-200"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Restaurar términos generales
+                  </button>
                   <button
                     onClick={() => setTerminosOpen(false)}
-                    disabled={terminosGuardando}
-                    className="cursor-pointer rounded-full bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="cursor-pointer rounded-full bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-200"
                   >
                     Cancelar
                   </button>
                   <button
-                    onClick={guardarTerminos}
-                    disabled={terminosGuardando}
-                    className="flex cursor-pointer items-center gap-2 rounded-full bg-[#3BB54A] px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-green/25 transition hover:bg-[#2e943c] disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => setTerminosOpen(false)}
+                    className="flex cursor-pointer items-center gap-2 rounded-full bg-[#3BB54A] px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-green/25 transition hover:bg-[#2e943c]"
                   >
-                    {terminosGuardando ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4" />
-                    )}
-                    {terminosGuardando ? "Guardando..." : "Guardar"}
+                    <Save className="h-4 w-4" />
+                    Aplicar a esta cotización
                   </button>
                 </div>
               </motion.div>

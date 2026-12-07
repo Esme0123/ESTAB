@@ -118,6 +118,7 @@ function PerfilModal({ onClose }) {
         nombre: data.usuario.nombre,
         email: data.usuario.email,
         rol: data.usuario.rol,
+        estado: data.usuario.estado,
         permisos: data.usuario.permisos,
         debe_cambiar_password: data.usuario.debe_cambiar_password,
       })

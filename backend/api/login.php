@@ -59,6 +59,7 @@ jsonResponse([
     'nombre'                => $user['nombre'],
     'email'                 => $user['email'],
     'rol'                   => $user['rol'],
+    'estado'                => (int) ($user['estado'] ?? 1),
     'permisos'              => $permisos,
     'debe_cambiar_password' => $debeCambiarPassword,
 ]);

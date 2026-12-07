@@ -9,6 +9,7 @@ import Nosotros from "./pages/Nosotros"
 import CatalogPage from "./pages/CatalogPage"
 import Contacto from "./pages/Contacto"
 import UsuariosPage from "./pages/UsuariosPage"
+import TerminosPage from "./pages/TerminosPage"
 import ChangePasswordModal from "./components/ChangePasswordModal"
 import { buildGeneralWhatsAppUrl } from "./data/mockProducts"
 import { api, API_BASE_URL } from "./services/api"
@@ -61,22 +62,37 @@ function App() {
   useEffect(() => {
     if (!isAuthenticated()) return
     let activo = true
-    api
-      .me()
-      .then((user) => {
-        if (!activo) return
-        setStoredUser({
-          nombre: user.nombre,
-          email: user.email,
-          rol: user.rol,
-          permisos: user.permisos,
-          debe_cambiar_password: user.debe_cambiar_password,
+
+    const refreshUser = () => {
+      if (!isAuthenticated()) return
+      api
+        .me()
+        .then((user) => {
+          if (!activo) return
+          setStoredUser({
+            nombre: user.nombre,
+            email: user.email,
+            rol: user.rol,
+            estado: user.estado,
+            permisos: Array.isArray(user.permisos) ? user.permisos : [],
+            debe_cambiar_password: user.debe_cambiar_password,
+          })
+          setMustChangePassword(user.debe_cambiar_password === true)
         })
-        setMustChangePassword(user.debe_cambiar_password === true)
-      })
-      .catch(() => {})
+        .catch(() => {})
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshUser()
+    }
+
+    refreshUser()
+    window.addEventListener("focus", refreshUser)
+    document.addEventListener("visibilitychange", onVisibility)
     return () => {
       activo = false
+      window.removeEventListener("focus", refreshUser)
+      document.removeEventListener("visibilitychange", onVisibility)
     }
   }, [])
 
@@ -117,6 +133,7 @@ function App() {
           />
           <Route path="/contactenos" element={<Contacto />} />
           <Route path="/usuarios" element={<UsuariosPage />} />
+          <Route path="/terminos" element={<TerminosPage />} />
         </Route>
 
         <Route path="/login" element={<Login />} />

@@ -21,8 +21,9 @@ if ($method === 'GET') {
         'id'                    => (int) $auth['id'],
         'nombre'                => $auth['nombre'],
         'email'                 => $auth['email'],
-        'rol'                   => $auth['rol'],
-        'permisos'              => $auth['permisos'] ?? [],
+        'rol'                   => strtolower((string) $auth['rol']),
+        'estado'                => (int) ($auth['estado'] ?? 1),
+        'permisos'              => parsePermisos($auth['permisos'] ?? null),
         'debe_cambiar_password' => (bool) ($auth['debe_cambiar_password'] ?? false),
     ]);
 }
@@ -101,7 +102,7 @@ db()->prepare($sql)->execute($params);
 $stored = db()->prepare(
     'SELECT u.id, u.nombre, u.email,
             COALESCE(NULLIF(u.rol, \'\'), LOWER(r.nombre)) AS rol,
-            u.permisos, u.debe_cambiar_password
+            u.estado, u.permisos, u.debe_cambiar_password
        FROM usuarios u
        JOIN roles r ON r.id = u.rol_id
       WHERE u.id = ?'
@@ -119,6 +120,7 @@ jsonResponse([
         'nombre'                => $user['nombre'],
         'email'                 => $user['email'],
         'rol'                   => strtolower((string) $user['rol']),
+        'estado'                => (int) ($user['estado'] ?? 1),
         'permisos'              => parsePermisos($user['permisos'] ?? null),
         'debe_cambiar_password' => (int) ($user['debe_cambiar_password'] ?? 0) === 1,
     ],

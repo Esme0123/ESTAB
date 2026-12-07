@@ -16,9 +16,17 @@ import {
   Calculator,
   UserCircle,
   ShieldCheck,
+  FileText,
 } from "lucide-react"
 import { CATEGORIES, buildGeneralWhatsAppUrl } from "../data/mockProducts"
-import { isAuthenticated, logout, getStoredUser, isAdminRole, isOsiRole } from "../lib/auth"
+import {
+  isAuthenticated,
+  logout,
+  isAdminRole,
+  isOsiRole,
+  hasPermission,
+  useStoredUser,
+} from "../lib/auth"
 import PerfilModal from "./PerfilModal"
 
 const CATEGORY_ICONS = {
@@ -67,10 +75,12 @@ function Navbar() {
   const closeTimer = useRef(null)
   const navigate = useNavigate()
   const autenticado = isAuthenticated()
-  const user = getStoredUser()
+  const user = useStoredUser()
   const esAdmin = isAdminRole(user)
   const esOsi = isOsiRole(user)
   const puedeGestionarUsuarios = esAdmin || esOsi
+  const puedeCotizar = hasPermission(user, "cotizador")
+  const puedeVerTerminos = esAdmin
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12)
@@ -220,34 +230,42 @@ function Navbar() {
           {puedeGestionarUsuarios && (
             <NavItem to="/usuarios" label="Usuarios" />
           )}
+
+          {puedeVerTerminos && (
+            <NavItem to="/terminos" label="Términos" />
+          )}
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
-          <a
-            href={WA_CONTACT_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden items-center gap-2 rounded-full border border-brand-green/30 bg-brand-green/10 px-4 py-2 text-sm font-semibold text-brand-green transition hover:bg-brand-green hover:text-white lg:flex"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Cotizar
-          </a>
+          {(!user || puedeCotizar) && (
+            <a
+              href={WA_CONTACT_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="hidden items-center gap-2 rounded-full border border-brand-green/30 bg-brand-green/10 px-4 py-2 text-sm font-semibold text-brand-green transition hover:bg-brand-green hover:text-white lg:flex"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Cotizar
+            </a>
+          )}
 
           {autenticado && user ? (
             <>
-              <Link
-                to="/catalogo"
-                title={
-                  esAdmin
-                    ? "Gestión del catálogo y cotizaciones"
-                    : "Generar cotizaciones personalizadas"
-                }
-                onClick={goTo}
-                className="hidden items-center gap-2 rounded-full border border-[#EAB308]/50 bg-[#EAB308]/10 px-4 py-2 text-sm font-bold text-[#EAB308] transition hover:bg-[#EAB308] hover:text-white md:flex"
-              >
-                <Calculator className="h-4 w-4" />
-                Cotizar
-              </Link>
+              {puedeCotizar && (
+                <Link
+                  to="/catalogo"
+                  title={
+                    esAdmin
+                      ? "Gestión del catálogo y cotizaciones"
+                      : "Generar cotizaciones personalizadas"
+                  }
+                  onClick={goTo}
+                  className="hidden items-center gap-2 rounded-full border border-[#EAB308]/50 bg-[#EAB308]/10 px-4 py-2 text-sm font-bold text-[#EAB308] transition hover:bg-[#EAB308] hover:text-white md:flex"
+                >
+                  <Calculator className="h-4 w-4" />
+                  Cotizar
+                </Link>
+              )}
 
               <span
                 className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold sm:flex ${
@@ -368,6 +386,21 @@ function Navbar() {
                 </NavLink>
               )}
 
+              {puedeVerTerminos && (
+                <NavLink
+                  to="/terminos"
+                  onClick={goTo}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${
+                      isActive ? "bg-white/10 text-brand-green" : "text-slate-100 hover:bg-white/10 hover:text-brand-green"
+                    }`
+                  }
+                >
+                  <FileText className="h-4 w-4" />
+                  Términos de Cotización
+                </NavLink>
+              )}
+
               <div className="mt-2 grid gap-1 rounded-xl bg-white/5 p-2">
                 {CATEGORIES.map((cat) => (
                   <Link
@@ -400,14 +433,16 @@ function Navbar() {
                       {esAdmin ? "🛡️ Admin" : esOsi ? "🔐 OSI" : "💼 Cotizador"}
                     </span>
                   </div>
-                  <Link
-                    to="/catalogo"
-                    onClick={goTo}
-                    className="flex items-center justify-center gap-2 rounded-full bg-brand-green px-4 py-2 text-sm font-bold text-white transition hover:bg-brand-green-dark"
-                  >
-                    <Calculator className="h-4 w-4" />
-                    Cotizar
-                  </Link>
+                  {puedeCotizar && (
+                    <Link
+                      to="/catalogo"
+                      onClick={goTo}
+                      className="flex items-center justify-center gap-2 rounded-full bg-brand-green px-4 py-2 text-sm font-bold text-white transition hover:bg-brand-green-dark"
+                    >
+                      <Calculator className="h-4 w-4" />
+                      Cotizar
+                    </Link>
+                  )}
                   <button
                     onClick={() => {
                       setPerfilOpen(true)

@@ -21,7 +21,13 @@ import ProductFormModal from "../components/ProductFormModal"
 import SuccessModal from "../components/SuccessModal"
 import ProductImage from "../components/ProductImage"
 import PriceEditor from "../components/PriceEditor"
-import { isAuthenticated, getStoredUser, isAdminRole } from "../lib/auth"
+import {
+  isAuthenticated,
+  isAdminRole,
+  isOsiRole,
+  hasPermission,
+  useStoredUser,
+} from "../lib/auth"
 import { api } from "../services/api"
 
 const CATEGORY_STYLES = {
@@ -96,8 +102,16 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
   const [selectedProducts, setSelectedProducts] = useState([])
   const [cotizadorOpen, setCotizadorOpen] = useState(false)
   const autenticado = isAuthenticated()
-  const user = getStoredUser()
+  const user = useStoredUser()
   const esAdmin = isAdminRole(user)
+  const esOsi = isOsiRole(user)
+  const puedeCotizar = autenticado && hasPermission(user, "cotizador")
+  const puedeVerPrecio =
+    autenticado &&
+    !esOsi &&
+    (hasPermission(user, "cotizador") || hasPermission(user, "precios"))
+  const puedeEditarPrecio =
+    autenticado && !esOsi && hasPermission(user, "precios")
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -495,37 +509,41 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
                       )}
 
                       <div className="mt-4 space-y-2">
-                        <motion.a
-                          href={buildWhatsAppUrl(product)}
-                          target="_blank"
-                          rel="noreferrer"
-                          whileTap={{ scale: 0.97 }}
-                          className="flex w-full items-center justify-center gap-2 rounded-full bg-brand-green px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-brand-green/20 transition hover:bg-brand-green-dark"
-                        >
-                          <MessageCircle className="h-4 w-4" />
-                          Cotizar por WhatsApp
-                        </motion.a>
-                        <motion.button
-                          whileTap={{ scale: 0.97 }}
-                          onClick={() => toggleSelect(product)}
-                          className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border-2 px-4 py-2.5 text-sm font-semibold transition ${
-                            isSelected
-                              ? "border-emerald-500 bg-emerald-500 text-white shadow-md shadow-emerald-500/20"
-                              : "border-emerald-500/50 text-emerald-600 hover:bg-emerald-500/10"
-                          }`}
-                        >
-                          {isSelected ? (
-                            <>
-                              <Check className="h-4 w-4" />
-                              Seleccionado
-                            </>
-                          ) : (
-                            <>
-                              <Plus className="h-4 w-4" />
-                              Seleccionar para cotizar
-                            </>
-                          )}
-                        </motion.button>
+                        {(!autenticado || puedeCotizar) && (
+                          <motion.a
+                            href={buildWhatsAppUrl(product)}
+                            target="_blank"
+                            rel="noreferrer"
+                            whileTap={{ scale: 0.97 }}
+                            className="flex w-full items-center justify-center gap-2 rounded-full bg-brand-green px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-brand-green/20 transition hover:bg-brand-green-dark"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                            Cotizar por WhatsApp
+                          </motion.a>
+                        )}
+                        {puedeCotizar && (
+                          <motion.button
+                            whileTap={{ scale: 0.97 }}
+                            onClick={() => toggleSelect(product)}
+                            className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border-2 px-4 py-2.5 text-sm font-semibold transition ${
+                              isSelected
+                                ? "border-emerald-500 bg-emerald-500 text-white shadow-md shadow-emerald-500/20"
+                                : "border-emerald-500/50 text-emerald-600 hover:bg-emerald-500/10"
+                            }`}
+                          >
+                            {isSelected ? (
+                              <>
+                                <Check className="h-4 w-4" />
+                                Seleccionado
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="h-4 w-4" />
+                                Seleccionar para cotizar
+                              </>
+                            )}
+                          </motion.button>
+                        )}
                         <motion.button
                           whileTap={{ scale: 0.97 }}
                           onClick={() => setSelected(product)}
@@ -536,11 +554,17 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
                         </motion.button>
                       </div>
 
-                      {esAdmin && (
+                      {puedeEditarPrecio ? (
                         <div className="mt-3 border-t border-slate-100 pt-3">
                           <PriceEditor product={product} onSave={updatePrecio} />
                         </div>
-                      )}
+                      ) : puedeVerPrecio ? (
+                        <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm font-bold text-navy ring-1 ring-slate-200">
+                          {Number(product.precio_referencial || 0) > 0
+                            ? `Bs. ${Number(product.precio_referencial).toFixed(2)}`
+                            : "Sin precio"}
+                        </div>
+                      ) : null}
 
                       {esAdmin && (
                         <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3">
@@ -589,14 +613,15 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
             product={selected}
             onClose={() => setSelected(null)}
             mode={esAdmin ? "admin" : "public"}
-            showPrecio={esAdmin}
+            showPrecio={puedeVerPrecio}
+            canQuote={!autenticado || puedeCotizar}
             onEdit={esAdmin ? openEdit : undefined}
           />
         )}
       </AnimatePresence>
 
       <AnimatePresence>
-        {cotizadorOpen && autenticado && (
+        {cotizadorOpen && autenticado && puedeCotizar && (
           <CotizadorPanel
             items={selectedProducts}
             onClose={() => setCotizadorOpen(false)}
@@ -606,7 +631,7 @@ function CatalogPage({ products: allProducts, setProducts, loadError }) {
       </AnimatePresence>
 
       <AnimatePresence>
-        {selectedProducts.length > 0 && (
+        {selectedProducts.length > 0 && puedeCotizar && (
           <motion.div
             initial={{ opacity: 0, y: 48 }}
             animate={{ opacity: 1, y: 0 }}

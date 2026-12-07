@@ -15,7 +15,7 @@ import {
   ArrowLeft,
 } from "lucide-react"
 import { api } from "../services/api"
-import { getStoredUser, isOsiRole, isAdminRole } from "../lib/auth"
+import { isOsiRole, isAdminRole, setStoredUser, useStoredUser } from "../lib/auth"
 import { isPasswordSecure, passwordChecks } from "../lib/password"
 
 const MODULOS = [
@@ -51,7 +51,7 @@ const EMPTY_FORM = {
 }
 
 function UsuariosPage() {
-  const user = getStoredUser()
+  const user = useStoredUser()
   const autorizado = isOsiRole(user) || isAdminRole(user)
 
   const [usuarios, setUsuarios] = useState([])
@@ -147,6 +147,15 @@ function UsuariosPage() {
         if (form.password) payload.password = form.password
         const updated = await api.updateUsuario(editing.id, payload)
         setUsuarios((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
+        if (updated.id === user?.id) {
+          setStoredUser({
+            nombre: updated.nombre,
+            email: updated.email,
+            rol: updated.rol,
+            permisos: Array.isArray(updated.permisos) ? updated.permisos : [],
+            estado: updated.estado,
+          })
+        }
         showNotice("Usuario actualizado correctamente.")
       } else {
         const creado = await api.createUsuario({
@@ -239,7 +248,7 @@ function UsuariosPage() {
         </div>
       </div>
 
-      <div className="mx-auto -mt-6 max-w-7xl px-4 pb-24 sm:px-6">
+      <div className="mx-auto max-w-7xl px-4 pb-24 pt-8 sm:px-6">
         {error && (
           <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-600">
             {error}

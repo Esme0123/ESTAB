@@ -55,6 +55,7 @@ function ProductDetailModal({
   onClose,
   mode = "public",
   showPrecio = false,
+  canQuote = true,
   onSelect,
   onEdit,
 }) {
@@ -295,11 +296,18 @@ function ProductDetailModal({
                       Cerrar
                     </button>
                   </div>
-                ) : (
+                ) : canQuote ? (
                   <a href={buildWhatsAppUrl(product)} target="_blank" rel="noreferrer" className={WHATSAPP_GRADIENT}>
                     <MessageCircle className="h-6 w-6" />
                     Cotizar por WhatsApp
                   </a>
+                ) : (
+                  <button
+                    onClick={onClose}
+                    className="w-full cursor-pointer rounded-2xl border border-slate-600 bg-white/5 px-6 py-3 font-semibold text-slate-200 transition hover:bg-white/10"
+                  >
+                    Cerrar
+                  </button>
                 )}
               </div>
             </div>

@@ -273,19 +273,37 @@ function destroyPhpSession(): void
  */
 function parsePermisos($raw): array
 {
-    if (is_array($raw)) {
-        return array_values(array_filter(array_map('strval', $raw), static fn ($v) => $v !== ''));
+    // Acepta arrays, JSON simple y JSON doblemente escapado.
+    for ($i = 0; $i < 4; $i++) {
+        if (is_array($raw)) {
+            break;
+        }
+        if (!is_string($raw) || trim($raw) === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return [];
+        }
+        $raw = $decoded;
     }
-    if (!is_string($raw) || trim($raw) === '') {
+
+    if (!is_array($raw)) {
         return [];
     }
 
-    $decoded = json_decode($raw, true);
-    if (!is_array($decoded)) {
-        return [];
+    $limpios = [];
+    foreach ($raw as $modulo) {
+        if (!is_scalar($modulo)) {
+            continue;
+        }
+        $modulo = strtolower(trim((string) $modulo));
+        if ($modulo !== '' && !in_array($modulo, $limpios, true)) {
+            $limpios[] = $modulo;
+        }
     }
 
-    return array_values(array_filter(array_map('strval', $decoded), static fn ($v) => $v !== ''));
+    return $limpios;
 }
 
 /**
